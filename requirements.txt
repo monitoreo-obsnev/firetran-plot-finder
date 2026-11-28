@@ -1,0 +1,10 @@
+# Interface (the HFT engine, eHabitat+ with GRASS GIS and R, is installed apart by the
+# installer, with micromamba, as eHabitat+ does).
+streamlit>=1.58
+pywebview>=5.0
+folium>=0.14
+streamlit-folium>=0.15
+geopandas>=0.13
+shapely>=2.0
+pyproj>=3.5
+pytest

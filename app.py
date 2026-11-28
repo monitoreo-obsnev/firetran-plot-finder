@@ -1,0 +1,439 @@
+"""
+FIRETRAN Plot Finder: Streamlit interface (opened by launcher.py in its own window).
+
+A wizard of six steps. Each fire is a project saved in ~/FIRETRAN/<fire code>/.
+In this first version (skeleton) the steps keep the user's choices; the
+calculations (severity, HFTs, plots, export) come in the next steps of development.
+
+Every technical term has a help text (the "?" icon); they are all in HELP below.
+"""
+from __future__ import annotations
+
+import datetime as dt
+import sys
+from pathlib import Path
+
+import streamlit as st
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from firetran import __version__                      # noqa: E402
+from firetran import protocol as P                     # noqa: E402
+from firetran import storage                           # noqa: E402
+
+st.set_page_config(page_title='FIRETRAN Plot Finder', page_icon='🔥', layout='wide')
+
+STEPS = [
+    ('fire', '1 · Fire'),
+    ('severity', '2 · Burn severity'),
+    ('mask', '3 · Land-cover mask'),
+    ('hft', '4 · Habitat Functional Types'),
+    ('plots', '5 · Plots'),
+    ('export', '6 · Export'),
+]
+
+COUNTRIES = {
+    'ES': 'Spain', 'PT': 'Portugal', 'FR': 'France', 'IT': 'Italy', 'GR': 'Greece',
+    'HR': 'Croatia', 'CY': 'Cyprus', 'MT': 'Malta', 'TR': 'Türkiye', 'MA': 'Morocco',
+    'DZ': 'Algeria', 'TN': 'Tunisia', 'IL': 'Israel', 'LB': 'Lebanon', 'AL': 'Albania',
+    'ME': 'Montenegro', 'SI': 'Slovenia', 'BA': 'Bosnia and Herzegovina', 'XX': 'Other',
+}
+
+# ---------------------------------------------------------------- help texts ("?")
+HELP = {
+    'app': (
+        'FIRETRAN is a Mediterranean network that monitors how forests recover after '
+        'wildfires. To compare sites, every team places its plots in the same way: '
+        'burned plots at high severity and unburned control plots nearby, both in the '
+        'same Habitat Functional Type (HFT). This app does it for you.'),
+    'fire_code': (
+        'Short identifier of the fire, made from the country code, the fire name and '
+        'the year. It is used in every plot code and file name, so plots from '
+        'different sites never get mixed up.'),
+    'protocol': (
+        'Version of the FIRETRAN plot protocol (thresholds, plot size, image dates, '
+        'HFT settings). It is written in every exported file, so you always know '
+        'which rules were used.'),
+    'fire_name': (
+        'The usual name of the fire (for example, the nearest village). It goes into '
+        'the fire code: FT-<country>-<name><year>.'),
+    'country': 'Country where the fire was. Its two-letter ISO code goes into the fire code.',
+    'year': 'Year of the fire.',
+    'fire_start': 'Date the fire started.',
+    'fire_end': (
+        'Date the fire was declared controlled. Leave the same date as the start if '
+        'you do not know it. It sets when the post-fire images begin.'),
+    'windows': (
+        'Severity compares a Sentinel-2 image from before the fire with one from '
+        'after it. The app picks the clearest images in these windows: the 60 days '
+        'before the start, and from 3 to about 7 weeks after the fire was controlled '
+        '(after the smoke and ash are gone, before vegetation starts to regrow). The '
+        'windows are the same for every site so that severities are comparable.'),
+    'perimeter': (
+        'The outline of the burned area. Use the official perimeter if you have one; '
+        'otherwise the app can map it from Sentinel-2 images.'),
+    'perimeter_upload': (
+        'A polygon file of the burned area in any coordinate system: GeoJSON (.geojson), '
+        'GeoPackage (.gpkg), Google Earth (.kml) or a shapefile compressed in a .zip '
+        '(with its .shp, .shx, .dbf and .prj files).'),
+    'monitoreo': (
+        'MonitorEO is the satellite monitoring tool of the University of Granada. It '
+        'maps the burned area by comparing Sentinel-2 images from before and after the '
+        'fire.'),
+    'rbr': (
+        'RBR (Relativized Burn Ratio; Parks et al. 2014) measures how much the '
+        'vegetation changed with the fire. It is the drop in NBR (dNBR) divided by the '
+        'NBR before the fire + 1.001. Dividing by the pre-fire value makes it '
+        'comparable between fires with dense and sparse vegetation, which is why the '
+        'protocol uses it for the whole Mediterranean.'),
+    'nbr': (
+        'NBR (Normalized Burn Ratio) uses two Sentinel-2 bands: near infrared (healthy '
+        'vegetation reflects it strongly) and shortwave infrared (bare and burned '
+        'ground reflects it strongly). NBR is high in green vegetation and drops when '
+        'it burns. dNBR = NBR before − NBR after.'),
+    'thresholds': (
+        'RBR limits between severity classes, from Botella-Martínez & Fernández-Manso '
+        '(2017), calibrated with field data in Mediterranean fires. Other common '
+        'thresholds come from forests in the United States and overestimate high '
+        'severity here. They are fixed so that all sites use the same ones.'),
+    'nbr_pre': (
+        'Where there was little vegetation before the fire (NBR < 0.1: bare soil, '
+        'rock, very sparse scrub), the change cannot be measured reliably, so those '
+        'pixels get no severity value and no plots.'),
+    'mask': (
+        'A map of which pixels are the vegetation you want to study (for example, '
+        'forest and shrubland). Plots are only placed inside it, so they do not fall '
+        'on crops, roads, water or buildings. There is no default because global maps '
+        'can differ a lot from reality: your own, local map is the best option.'),
+    'mask_upload': (
+        'A raster (GeoTIFF, .tif) with your land-cover classes, or polygons '
+        '(GeoPackage, GeoJSON or zipped shapefile) of the area to study. Any coordinate '
+        'system.'),
+    'hft': (
+        'Habitat Functional Types (HFTs) are areas with similar climate, topography '
+        'and ecosystem functioning (for example, how green the vegetation is through '
+        'the year). Comparing burned and unburned plots of the same HFT makes sure '
+        'that the difference between them is due to the fire, not to the place.'),
+    'ehabitat': (
+        'eHabitat+ is the method that calculates the HFTs (developed at the University '
+        'of Granada). It combines satellite variables, groups the area into segments '
+        'and then into types. The app runs it with the same settings as the Granada '
+        'pilot; you do not need to install or open it.'),
+    'engine': (
+        'Exact version of the eHabitat+ code the app uses. It is fixed so that every '
+        'site gets its HFTs from the same code.'),
+    'plot_pixel': (
+        'A plot is the square of one Sentinel-2 pixel (10 × 10 m) so that the field '
+        'data and the satellite data cover exactly the same ground in the future.'),
+    's2_grid': (
+        'Sentinel-2 pixels follow a fixed grid. The plot centre is placed at the centre '
+        'of a pixel, not at a random point, so the plot does not straddle two pixels.'),
+    'block': (
+        'The plot pixel and its 8 neighbours (a 30 × 30 m block) must all have the same '
+        'HFT and severity class and be inside the mask. This avoids edges and makes the '
+        'plot robust to GPS errors of a few metres.'),
+    'pairs': (
+        'Number of plot pairs per HFT. Each pair is one burned plot (inside the fire, '
+        'high severity) and one control plot (outside the fire, unburned) in the same '
+        'HFT and with similar slope, aspect and elevation.'),
+    'reserves': (
+        'Extra pairs per HFT, to be used if a plot cannot be reached or does not match '
+        'in the field (for example, it has been cleared or is fenced off).'),
+    'min_distance': (
+        'Minimum distance between any two plots, so they are not too close and do not '
+        'repeat the same information.'),
+    'reburns': (
+        'Areas that also burned in the previous 20 years (from the MODIS burned area '
+        'product) are excluded, because their recovery would mix two fires.'),
+    'slope': (
+        'Pixels steeper than this are excluded: they are dangerous or impossible to '
+        'sample, and their satellite signal is affected by shadows.'),
+    'plot_code': (
+        'Every plot gets a unique code: fire code + HFT number + IN (burned) or OUT '
+        '(control) + plot number. The pair shares HFT and number, e.g. '
+        'H03-IN-01 and H03-OUT-01.'),
+    'gpx_kml': (
+        'GPX: the format of GPS devices and apps such as OsmAnd or Locus. KML: opens '
+        'in Google Earth and most phone map apps.'),
+    'gpkg_csv': (
+        'GeoPackage (.gpkg): the plots as a GIS layer for QGIS or ArcGIS. CSV: the same '
+        'table for spreadsheets, with coordinates, HFT, severity, slope and elevation.'),
+    'sheets': (
+        'A printable page per plot, with its code, coordinates, a small map and the '
+        'fields to fill in during fieldwork.'),
+    'params': (
+        'A text file with everything used to place the plots (protocol version, image '
+        'dates, mask, eHabitat+ version), so the result can be reproduced and checked '
+        'by the network.'),
+}
+
+st.markdown("""<style>
+.block-container{padding-top:1.6rem}
+.ft-title{font-size:1.9rem;font-weight:700;color:#B23A16;margin:0}
+.ft-soon{border-left:4px solid #E0A458;background:#FFF6E8;padding:.7rem 1rem;
+  border-radius:4px;margin:.6rem 0}
+</style>""", unsafe_allow_html=True)
+
+
+# ---------------------------------------------------------------- state
+def project() -> P.Project:
+    if 'project' not in st.session_state:
+        st.session_state.project = P.Project()
+    return st.session_state.project
+
+
+def mark_done(step: str):
+    pr = project()
+    if step not in pr.steps_done:
+        pr.steps_done.append(step)
+    storage.save(pr)
+
+
+def go(step: str):
+    st.session_state.step = step
+
+
+def soon(text: str):
+    st.markdown(f'<div class="ft-soon"><b>Coming soon.</b> {text}</div>',
+                unsafe_allow_html=True)
+
+
+def next_button(step: str, label: str = 'Save and continue', disabled: bool = False):
+    keys = [k for k, _ in STEPS]
+    i = keys.index(step)
+    if st.button(label, type='primary', disabled=disabled, key=f'next_{step}'):
+        mark_done(step)
+        if i + 1 < len(keys):
+            go(keys[i + 1])
+        st.rerun()
+
+
+# ---------------------------------------------------------------- sidebar
+with st.sidebar:
+    st.markdown('### 🔥 FIRETRAN')
+    st.caption(f'Plot Finder {__version__} · protocol {P.PROTOCOL_VERSION}',
+               help=HELP['protocol'])
+
+    saved = storage.list_projects()
+    if saved:
+        names = ['—'] + [p.parent.name for p in saved]
+        pick = st.selectbox('Open a saved fire', names, key='open_pick')
+        if pick != '—' and st.button('Open'):
+            st.session_state.project = storage.load(storage.data_dir() / pick / 'project.json')
+            go('fire')
+            st.rerun()
+    if st.button('New fire'):
+        st.session_state.project = P.Project()
+        go('fire')
+        st.rerun()
+
+    st.divider()
+    pr = project()
+    st.session_state.setdefault('step', 'fire')
+    for key, label in STEPS:
+        tick = '✓ ' if key in pr.steps_done else ''
+        if st.button(f'{tick}{label}', key=f'nav_{key}', width='stretch',
+                     type='primary' if st.session_state.step == key else 'secondary'):
+            go(key)
+            st.rerun()
+    st.divider()
+    if pr.fire_name:
+        st.caption(f'Fire code: **{pr.code}**', help=HELP['fire_code'])
+        st.caption(f'Folder: {storage.data_dir() / pr.code}')
+
+
+# ---------------------------------------------------------------- header
+st.markdown('<p class="ft-title">FIRETRAN Plot Finder</p>', unsafe_allow_html=True)
+st.markdown('Paired sampling plots inside and outside a burned area, matched by Habitat '
+            'Functional Type (HFT), with the burned plots at high severity, to monitor '
+            'post-fire recovery in the field and with Sentinel-2.', help=HELP['app'])
+
+step = st.session_state.step
+pr = project()
+
+
+# ---------------------------------------------------------------- 1 fire
+if step == 'fire':
+    st.subheader('1 · The fire')
+    c1, c2, c3 = st.columns([3, 2, 1])
+    pr.fire_name = c1.text_input('Fire name', pr.fire_name, placeholder='Los Guájares',
+                                 help=HELP['fire_name'])
+    codes = list(COUNTRIES)
+    pr.country = c2.selectbox('Country', codes,
+                              index=codes.index(pr.country) if pr.country in codes else 0,
+                              format_func=lambda c: f'{COUNTRIES[c]} ({c})',
+                              help=HELP['country'])
+    pr.year = int(c3.number_input('Year', 1985, dt.date.today().year, pr.year,
+                                  help=HELP['year']))
+
+    d1, d2 = st.columns(2)
+    start = d1.date_input('Fire start', dt.date.fromisoformat(pr.fire_start)
+                          if pr.fire_start else dt.date(pr.year, 7, 1),
+                          help=HELP['fire_start'])
+    end = d2.date_input('Fire controlled on', dt.date.fromisoformat(pr.fire_end)
+                        if pr.fire_end else start, help=HELP['fire_end'])
+    pr.fire_start, pr.fire_end = start.isoformat(), max(end, start).isoformat()
+
+    pre = (start + dt.timedelta(P.PRE_WINDOW_DAYS[0]), start + dt.timedelta(P.PRE_WINDOW_DAYS[1]))
+    post = (max(end, start) + dt.timedelta(P.POST_WINDOW_DAYS[0]),
+            max(end, start) + dt.timedelta(P.POST_WINDOW_DAYS[1]))
+    st.caption(f'Sentinel-2 images: before the fire {pre[0]} → {pre[1]}; '
+               f'after the fire {post[0]} → {post[1]} (fixed by the protocol).',
+               help=HELP['windows'])
+
+    st.markdown('**Fire perimeter**', help=HELP['perimeter'])
+    src = st.radio('Perimeter', ['upload', 'monitoreo'], horizontal=True,
+                   index=0 if pr.perimeter_source == 'upload' else 1,
+                   format_func={'upload': 'Upload my perimeter',
+                                'monitoreo': 'Map it from Sentinel-2 (MonitorEO)'}.get,
+                   label_visibility='collapsed')
+    pr.perimeter_source = src
+    if src == 'upload':
+        up = st.file_uploader('GeoJSON, GeoPackage, KML or zipped shapefile',
+                              type=['geojson', 'json', 'gpkg', 'kml', 'zip'],
+                              help=HELP['perimeter_upload'])
+        if up is not None and pr.fire_name:
+            dest = storage.fire_dir(pr) / f'perimeter_{up.name}'
+            dest.write_bytes(up.getvalue())
+            pr.perimeter_file = str(dest)
+        if pr.perimeter_file and Path(pr.perimeter_file).exists():
+            try:
+                import folium
+                import geopandas as gpd
+                from streamlit_folium import st_folium
+                g = gpd.read_file(pr.perimeter_file).to_crs(4326)
+                ha = g.to_crs(g.estimate_utm_crs()).area.sum() / 1e4
+                st.success(f'Perimeter: {Path(pr.perimeter_file).name} · {ha:,.0f} ha')
+                b = g.total_bounds
+                m = folium.Map(tiles='Esri.WorldImagery')
+                folium.GeoJson(g, style_function=lambda _: {
+                    'color': '#FF5722', 'weight': 2, 'fillOpacity': 0.1}).add_to(m)
+                m.fit_bounds([[b[1], b[0]], [b[3], b[2]]])
+                st_folium(m, height=420, width='stretch', returned_objects=[])
+            except Exception as exc:                  # noqa: BLE001
+                st.error(f'The perimeter could not be read: {exc}')
+        elif up is not None:
+            st.warning('Enter the fire name first.')
+    else:
+        st.caption('About MonitorEO', help=HELP['monitoreo'])
+        soon('The app will map the burned area from Sentinel-2 images taken before and '
+             'after the fire (as MonitorEO does), and you will be able to check it on '
+             'the map.')
+
+    next_button('fire', disabled=not pr.fire_name)
+
+
+# ---------------------------------------------------------------- 2 severity
+elif step == 'severity':
+    st.subheader('2 · Burn severity (RBR)', help=HELP['rbr'])
+    st.markdown(
+        'Severity is measured with the **RBR** index (Relativized Burn Ratio), which '
+        'can be compared between fires with different pre-fire vegetation. It is based '
+        'on the change in **NBR** between the images before and after the fire.',
+        help=HELP['nbr'])
+    st.markdown('Severity classes (Botella-Martínez & Fernández-Manso 2017, calibrated '
+                'for Mediterranean ecosystems):', help=HELP['thresholds'])
+    st.table({
+        'Class': ['Unburned', 'Low', 'Moderate', 'High'],
+        'RBR': [f'< {P.RBR_UNBURNED_MAX}', f'{P.RBR_UNBURNED_MAX} – {P.RBR_LOW_MAX}',
+                f'{P.RBR_LOW_MAX} – {P.RBR_MODERATE_MAX}', f'≥ {P.RBR_MODERATE_MAX}'],
+        'Used for': ['Control plots (outside the fire)', '—', '—',
+                     'Burned plots (inside the fire)'],
+    })
+    st.caption(f'Pixels with pre-fire NBR < {P.NBR_PRE_MIN} (little vegetation before '
+               'the fire) are not evaluated.', help=HELP['nbr_pre'])
+    soon('The app will calculate RBR from Sentinel-2 (10–20 m) and map it, with the '
+         'area of each class in hectares.')
+    next_button('severity')
+
+
+# ---------------------------------------------------------------- 3 mask
+elif step == 'mask':
+    st.subheader('3 · Land-cover mask', help=HELP['mask'])
+    st.markdown('The mask marks which pixels are the vegetation you want to study (for '
+                'example, forest and shrubland). Plots are only placed inside it. '
+                '**There is no default**: if you have your own map, it is the best '
+                'option.')
+    keys = list(P.LAND_COVER_OPTIONS)
+    pr.mask = st.radio('Mask', keys, index=keys.index(pr.mask),
+                       format_func=P.LAND_COVER_OPTIONS.get,
+                       captions=[P.LAND_COVER_HELP[k] for k in keys])
+    if pr.mask == 'upload':
+        up = st.file_uploader('Raster (GeoTIFF) or polygons (GeoPackage, GeoJSON, '
+                              'zipped shapefile)',
+                              type=['tif', 'tiff', 'gpkg', 'geojson', 'zip'],
+                              help=HELP['mask_upload'])
+        if up is not None and pr.fire_name:
+            dest = storage.fire_dir(pr) / f'mask_{up.name}'
+            dest.write_bytes(up.getvalue())
+            pr.mask_file = str(dest)
+        if pr.mask_file:
+            st.success(f'Mask: {Path(pr.mask_file).name}')
+    if pr.mask != 'none':
+        soon('You will choose which land-cover classes count as the vegetation to '
+             'study.')
+    next_button('mask', disabled=pr.mask == 'upload' and not pr.mask_file)
+
+
+# ---------------------------------------------------------------- 4 HFT
+elif step == 'hft':
+    st.subheader('4 · Habitat Functional Types (HFTs)', help=HELP['hft'])
+    st.markdown('HFTs divide the area, burned and unburned, into types with similar '
+                'climate, topography and ecosystem functioning. They are calculated '
+                'with the **eHabitat+** method used in the Granada pilot. The settings '
+                'are the same at every site, but the HFTs themselves are specific to '
+                'your fire.', help=HELP['ehabitat'])
+    st.caption(f'Engine: {P.EHABPY_REPO} @ {P.EHABPY_COMMIT}', help=HELP['engine'])
+    soon('The app will download the input variables, run the HFT model (this can take '
+         'a while) and map the HFTs inside and outside the fire.')
+    next_button('hft')
+
+
+# ---------------------------------------------------------------- 5 plots
+elif step == 'plots':
+    st.subheader('5 · Plots')
+    st.markdown(f'Each plot is **one Sentinel-2 pixel ({P.PIXEL_SIZE_M} × '
+                f'{P.PIXEL_SIZE_M} m)**.', help=HELP['plot_pixel'])
+    st.markdown('Its centre is the centre of a pixel of the Sentinel-2 grid.',
+                help=HELP['s2_grid'])
+    st.markdown(f'It lies in a homogeneous {P.BLOCK_PIXELS} × {P.BLOCK_PIXELS} block: '
+                'same HFT, same severity class, inside the mask.', help=HELP['block'])
+    st.markdown(f'Burned plots: RBR ≥ {P.RBR_MODERATE_MAX}. Control plots: RBR < '
+                f'{P.RBR_UNBURNED_MAX} and more than '
+                f'{P.CONTROL_MIN_DIST_FROM_PERIMETER_M} m outside the perimeter. Each '
+                'burned plot is paired with a control plot in the same HFT and with '
+                'similar topography.', help=HELP['pairs'])
+    c1, c2, c3 = st.columns(3)
+    pr.plots_per_hft = int(c1.number_input('Pairs per HFT', 1, 20, pr.plots_per_hft,
+                                           help=HELP['pairs']))
+    pr.reserves_per_hft = int(c2.number_input('Reserve pairs per HFT', 0, 10,
+                                              pr.reserves_per_hft, help=HELP['reserves']))
+    pr.min_plot_distance_m = int(c3.number_input('Minimum distance between plots (m)',
+                                                 30, 2000, pr.min_plot_distance_m, step=10,
+                                                 help=HELP['min_distance']))
+    c4, c5 = st.columns(2)
+    pr.exclude_reburns = c4.checkbox('Exclude areas burned in the previous 20 years',
+                                     pr.exclude_reburns, help=HELP['reburns'])
+    pr.max_slope_deg = int(c5.slider('Maximum slope (°)', 10, 60, pr.max_slope_deg,
+                                     help=HELP['slope']))
+    fire = pr.code
+    st.caption(f'Plot codes look like {P.plot_code(fire, 3, True, 1)} and '
+               f'{P.plot_code(fire, 3, False, 1)}.', help=HELP['plot_code'])
+    soon('The app will place the plots and show them on the map, with a table per HFT.')
+    next_button('plots')
+
+
+# ---------------------------------------------------------------- 6 export
+elif step == 'export':
+    st.subheader('6 · Export')
+    st.markdown('Files for fieldwork and for the network:')
+    st.markdown('- **GPX** and **KML**, for GPS units and phones', help=HELP['gpx_kml'])
+    st.markdown('- **GeoPackage** and **CSV**, with all plots and their attributes',
+                help=HELP['gpkg_csv'])
+    st.markdown('- **PDF field sheets**, one per plot', help=HELP['sheets'])
+    st.markdown('- **Parameters file**, so the results can be reproduced',
+                help=HELP['params'])
+    soon('A download button for each file, plus a ZIP with everything.')
+    if st.button('Save project', type='primary'):
+        path = storage.save(pr)
+        st.success(f'Saved: {path}')

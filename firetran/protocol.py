@@ -1,0 +1,131 @@
+"""
+The FIRETRAN plot protocol: fixed values shared by every site of the network.
+
+Changing anything here changes the protocol, so it goes with a new PROTOCOL_VERSION
+(written into every exported parameters file and field sheet).
+"""
+from __future__ import annotations
+
+import re
+from dataclasses import asdict, dataclass, field
+
+PROTOCOL_VERSION = '0.1.0'
+
+# eHabitat+ engine used for the HFTs (same method and parameters as the Granada pilot).
+# Pinned here so every site gets HFTs from the same code.
+EHABPY_REPO = 'monitoreo-obsnev/eHabpy'
+EHABPY_COMMIT = '7bb14f4'   # TODO: confirm with Javi the exact pilot commit
+
+# Burn severity: RBR (Parks et al. 2014), thresholds of Botella-Martínez &
+# Fernández-Manso (2017) for Mediterranean ecosystems.
+RBR_UNBURNED_MAX = 0.105     # below: unburned / unchanged (control plots)
+RBR_LOW_MAX = 0.200
+RBR_MODERATE_MAX = 0.355     # above: high severity (burned plots)
+NBR_PRE_MIN = 0.1            # pixels with less pre-fire vegetation are not evaluated
+
+# Plots: one Sentinel-2 pixel, centred on the native S2 grid, inside a homogeneous
+# 3 x 3 block (same HFT, same severity class, not masked).
+PIXEL_SIZE_M = 10
+BLOCK_PIXELS = 3
+CONTROL_MIN_DIST_FROM_PERIMETER_M = 200
+
+# Pre- and post-fire image windows (days relative to the fire start / end).
+PRE_WINDOW_DAYS = (-60, -1)
+POST_WINDOW_DAYS = (21, 46)
+
+LAND_COVER_OPTIONS = {
+    'none': 'No mask',
+    'upload': 'Upload my own mask',
+    'worldcover': 'ESA WorldCover 10 m (global)',
+    'dynamicworld': 'Dynamic World 10 m (global)',
+    'corine': 'CORINE Land Cover 100 m (Europe only)',
+    'modis': 'MODIS Land Cover 500 m (global)',
+}
+
+# One line under each option of the mask step.
+LAND_COVER_HELP = {
+    'none': 'Plots can fall on any land cover inside the HFTs (including crops or '
+            'urban areas).',
+    'upload': 'Your own local map: the most accurate option if you have one.',
+    'worldcover': 'European Space Agency map from Sentinel-1 and Sentinel-2, one '
+                  'year (2020 or 2021), 11 classes.',
+    'dynamicworld': 'Google and World Resources Institute map from Sentinel-2, '
+                    'updated with every image; the app uses the classes of the year '
+                    'before the fire.',
+    'corine': 'European Environment Agency map, 44 classes, updated every 6 years; '
+              'coarse for 10 m plots.',
+    'modis': 'NASA yearly map, 17 classes; very coarse, only if nothing else covers '
+             'your area.',
+}
+
+
+def severity_class(rbr: float) -> str:
+    """RBR value -> 'unburned' | 'low' | 'moderate' | 'high'."""
+    if rbr < RBR_UNBURNED_MAX:
+        return 'unburned'
+    if rbr < RBR_LOW_MAX:
+        return 'low'
+    if rbr < RBR_MODERATE_MAX:
+        return 'moderate'
+    return 'high'
+
+
+def snap_to_s2_centre(x: float, y: float) -> tuple[float, float]:
+    """Centre of the Sentinel-2 pixel that contains (x, y), in UTM metres (the S2
+    10 m grid has its corners on multiples of 10 m, so centres end in 5 m)."""
+    def snap(v: float) -> float:
+        return (v // PIXEL_SIZE_M) * PIXEL_SIZE_M + PIXEL_SIZE_M / 2
+    return snap(x), snap(y)
+
+
+def slug(text: str, max_len: int = 24) -> str:
+    """'Los Guájares 2022' -> 'LosGuajares2022' (ASCII letters and digits only)."""
+    import unicodedata
+    t = unicodedata.normalize('NFKD', text).encode('ascii', 'ignore').decode()
+    t = ''.join(w[:1].upper() + w[1:] for w in re.split(r'[^A-Za-z0-9]+', t) if w)
+    return t[:max_len]
+
+
+def fire_code(country_iso2: str, fire_name: str, year: int) -> str:
+    name = slug(fire_name)
+    if not name.endswith(str(year)):
+        name += str(year)
+    return f'FT-{country_iso2.upper()}-{name}'
+
+
+def plot_code(fire: str, hft: int, inside: bool, number: int) -> str:
+    """fire_code + HFT + IN/OUT + number, e.g. FT-ES-LosGuajares2022-H03-IN-01."""
+    return f'{fire}-H{hft:02d}-{"IN" if inside else "OUT"}-{number:02d}'
+
+
+@dataclass
+class Project:
+    """What the user enters in the wizard; saved as project.json in the fire folder."""
+    fire_name: str = ''
+    country: str = ''
+    year: int = 2022
+    fire_start: str = ''          # ISO dates
+    fire_end: str = ''
+    perimeter_source: str = 'upload'   # 'upload' | 'monitoreo'
+    perimeter_file: str = ''
+    mask: str = 'none'
+    mask_file: str = ''
+    plots_per_hft: int = 3        # pairs (IN + OUT) per HFT
+    reserves_per_hft: int = 2
+    min_plot_distance_m: int = 100
+    exclude_reburns: bool = True
+    max_slope_deg: int = 35
+    steps_done: list[str] = field(default_factory=list)
+    protocol_version: str = PROTOCOL_VERSION
+
+    @property
+    def code(self) -> str:
+        return fire_code(self.country or 'XX', self.fire_name or 'Fire', self.year)
+
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict) -> 'Project':
+        known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        return cls(**known)

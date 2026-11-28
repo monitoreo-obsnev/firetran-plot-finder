@@ -1,0 +1,16 @@
+[theme]
+primaryColor = "#B23A16"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#FBF3EC"
+textColor = "#1F1A17"
+font = "sans serif"
+
+[server]
+maxUploadSize = 200
+enableXsrfProtection = true
+
+[client]
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false
