@@ -1,8 +1,9 @@
 """
 Look of the app: the "editorial" design chosen by the FIRETRAN team (29-11-2026) on the
 visual identity of the Universidad de Granada (ugr.es): UGR red #CB2A31, ink #231F20,
-greys #E9E8E8 / #4F4C4D; Gill Sans for text and Minion Pro for titles (with Cabin and
-Crimson Pro from Google Fonts where they are not installed).
+greys #E9E8E8 / #4F4C4D. Typeface: Source Sans 3 for text and Source Serif 4 for titles
+(Google Fonts; chosen by Bea on 29-11-2026 over the Gill Sans + Minion of ugr.es, whose
+numerals are hard to read in tables).
 
 Also the logos and the credits of the projects behind the app.
 """
@@ -39,16 +40,45 @@ PROJECTS = [
     },
 ]
 
+# Typefaces: text (sans) and titles (serif), from Google Fonts. 'ugr' is the identity of
+# ugr.es (Gill Sans, Minion Pro); its numerals are hard to read in tables (1 looks like I),
+# so the app offers three alternatives with clear, aligned numbers.
+FONT_SETS = {
+    'ugr': {'label': 'UGR · Gill Sans + Minion',
+            'sans': '"Gill Sans","Gill Sans MT","Cabin",system-ui,sans-serif',
+            'serif': '"Minion Pro","MinionPro","Crimson Pro",Georgia,serif',
+            'google': 'family=Cabin:wght@400;500;600;700&family=Crimson+Pro:wght@400;500;600'},
+    'source': {'label': 'A · Source Sans + Source Serif',
+               'sans': '"Source Sans 3",system-ui,sans-serif',
+               'serif': '"Source Serif 4",Georgia,serif',
+               'google': 'family=Source+Sans+3:wght@400;500;600;700&family=Source+Serif+4:opsz,wght@8..60,400;8..60,500;8..60,600'},
+    'inter': {'label': 'B · Inter + Newsreader',
+              'sans': '"Inter",system-ui,sans-serif',
+              'serif': '"Newsreader",Georgia,serif',
+              'google': 'family=Inter:wght@400;500;600;700&family=Newsreader:opsz,wght@6..72,400;6..72,500;6..72,600'},
+    'plex': {'label': 'C · IBM Plex Sans + Plex Serif',
+             'sans': '"IBM Plex Sans",system-ui,sans-serif',
+             'serif': '"IBM Plex Serif",Georgia,serif',
+             'google': 'family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Serif:wght@400;500;600'},
+}
+FONT = 'source'                   # the typeface of the app (?font=ugr|inter|plex to try others)
+
+
+def font_set() -> dict:
+    return FONT_SETS.get(st.session_state.get('font', FONT), FONT_SETS[FONT])
+
+
 CSS = """
 <style>
-@import url('https://fonts.googleapis.com/css2?family=Cabin:wght@400;500;600;700&family=Crimson+Pro:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?__GOOGLE__&display=swap');
 :root{
   --ugr:#CB2A31; --ugr-dark:#9E1F25; --ugr-soft:#F7E4E5; --ink:#231F20; --paper:#F7F5F3;
   --text:#4A4747; --muted:#6B6767; --line:#E2DEDC;
-  --sans:"Gill Sans","Gill Sans MT","Cabin",system-ui,sans-serif;
-  --serif:"Minion Pro","MinionPro","Crimson Pro",Georgia,serif;
+  --sans:__SANS__;
+  --serif:__SERIF__;
   --shadow:0 1px 2px rgba(35,31,32,.06),0 8px 24px -12px rgba(35,31,32,.14);
 }
+[data-testid="stApp"] td, [data-testid="stApp"] th, .ft-kpi .v{font-variant-numeric:lining-nums tabular-nums}
 html, body, [data-testid="stApp"], [data-testid="stApp"] p, [data-testid="stApp"] li,
 [data-testid="stApp"] label, [data-testid="stApp"] input, [data-testid="stApp"] textarea,
 [data-testid="stApp"] button, [data-testid="stApp"] td, [data-testid="stApp"] th,
@@ -128,7 +158,9 @@ def _data_uri(name: str) -> str:
 
 
 def apply_style():
-    st.markdown(CSS, unsafe_allow_html=True)
+    f = font_set()
+    st.markdown(CSS.replace('__GOOGLE__', f['google']).replace('__SANS__', f['sans'])
+                .replace('__SERIF__', f['serif']), unsafe_allow_html=True)
 
 
 def sidebar_brand(version: str, protocol: str):
@@ -152,10 +184,9 @@ def kpis(items):
     st.markdown(f'<div class="ft-kpis">{cards}</div>', unsafe_allow_html=True)
 
 
-def firebox(code: str, place: str, dates: str, folder: str):
+def firebox(code: str, place: str, dates: str):
     st.markdown(f'<div class="ft-firebox"><b>{html.escape(code)}</b><br>{html.escape(place)}<br>'
-                f'{html.escape(dates)}<br><span style="font-size:11px">{html.escape(folder)}</span></div>',
-                unsafe_allow_html=True)
+                f'{html.escape(dates)}</div>', unsafe_allow_html=True)
 
 
 def error(message: str, exc: BaseException | None = None):

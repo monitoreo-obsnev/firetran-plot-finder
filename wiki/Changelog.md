@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 · 29 November 2026
+
+- New typeface: Source Sans 3 and Source Serif 4, with clearer numbers in tables.
+- Maps: the legend is inside the map, a clearer layer box, metric scale.
+- Burn severity: bar chart of hectares per class (the table is still there, in a drop-down);
+  lighter blue for unburned pixels.
+- The fire card in the sidebar no longer shows the folder path.
+
 ## 0.2.0 · 29 November 2026
 
 - The six steps work: fire, burn severity (RBR), land-cover mask (own map, CORINE or WorldCover),

@@ -23,6 +23,7 @@ from firetran import protocol as P                     # noqa: E402
 from firetran import engine as hft_engine              # noqa: E402
 from firetran import gee                               # noqa: E402
 from firetran import links                             # noqa: E402
+from firetran import maps                              # noqa: E402
 from firetran import geotiff                           # noqa: E402
 from firetran import landcover as lc                   # noqa: E402
 from firetran import severity as sev                   # noqa: E402
@@ -259,6 +260,8 @@ HELP = {
         'by the network.'),
 }
 
+if st.query_params.get('font') in ui.FONT_SETS:     # ?font=source|inter|plex|ugr to try a typeface
+    st.session_state.font = st.query_params['font']
 ui.apply_style()
 
 
@@ -331,27 +334,43 @@ def earth_engine(pr: P.Project) -> bool:
     return True
 
 
+def severity_legend():
+    return ('Burn severity (RBR)',
+            [maps.swatch(maps.rgba(sev.CLASS_COLOURS[k][:3] + (255,)), sev.CLASS_NAMES[k]) for k in (4, 3, 2, 1)])
+
+
 def severity_map(summary: dict, arrays: dict, perimeter_file: str | None):
-    import folium
-    from streamlit_folium import st_folium
     uri, bounds = sev.overlay_png(arrays['cls'], summary['grid'])
-    centre = [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2]
-    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery', scrollWheelZoom=False)
-    folium.raster_layers.ImageOverlay(uri, bounds, name='Burn severity (RBR)',
-                                      opacity=0.85).add_to(m)
-    if perimeter_file and Path(perimeter_file).exists():
-        import geopandas as gpd
-        folium.GeoJson(gpd.read_file(perimeter_file).to_crs(4326), name='Perimeter',
-                       style_function=lambda _: {'color': '#FFFFFF', 'weight': 2,
-                                                 'fillOpacity': 0}).add_to(m)
-    folium.LayerControl(collapsed=False).add_to(m)
-    m.fit_bounds(bounds)
-    legend = ''.join(
-        f'<span style="display:inline-block;width:.9em;height:.9em;margin:0 .3em 0 .9em;'
-        f'background:rgba{sev.CLASS_COLOURS[k][:3] + (sev.CLASS_COLOURS[k][3] / 255,)}">'
-        f'</span>{sev.CLASS_NAMES[k]}' for k in (1, 2, 3, 4))
-    st.markdown(legend + ' &nbsp; (no colour: not evaluated)', unsafe_allow_html=True)
-    st_folium(m, height=480, width='stretch', returned_objects=[])
+    m = maps.base(bounds)
+    maps.overlay(m, 'Burn severity (RBR)', uri, bounds, opacity=0.9)
+    maps.perimeter(m, perimeter_file)
+    maps.legend(m, [severity_legend()], note='No colour: not evaluated. White line: fire perimeter.')
+    maps.show(m, bounds, height=520)
+
+
+def severity_chart(summary: dict):
+    """Bars: hectares of each severity class inside the perimeter."""
+    import altair as alt
+    import pandas as pd
+    f = ui.font_set()['sans']
+    rows = [{'Class': sev.CLASS_NAMES[k], 'ha': summary['inside_ha'][sev.CLASS_NAMES[k]],
+             'colour': maps.rgba(sev.CLASS_COLOURS[k][:3] + (255,)) if k else '#C9C4C2'}
+            for k in (4, 3, 2, 1, 0)]
+    df = pd.DataFrame(rows)
+    df['label'] = df['ha'].map(lambda v: f'{v:,.0f} ha')
+    top = max(float(df['ha'].max()), 1.0) * 1.18           # room for the labels
+    base = alt.Chart(df).encode(
+        y=alt.Y('Class:N', sort=None, title=None,
+                axis=alt.Axis(labelFontSize=13, labelColor='#231F20', ticks=False, domain=False, labelPadding=10)),
+        x=alt.X('ha:Q', title=None, scale=alt.Scale(domain=[0, top], nice=False),
+                axis=alt.Axis(grid=True, gridColor='#EEEAE8', domain=False, ticks=False, labelColor='#6B6767',
+                              format=',d', tickCount=5)))
+    bars = base.mark_bar(cornerRadiusEnd=4, size=20).encode(
+        color=alt.Color('colour:N', scale=None, legend=None),
+        tooltip=['Class', alt.Tooltip('ha:Q', title='Hectares', format=',.0f')])
+    text = base.mark_text(align='left', dx=6, fontSize=12.5, color='#231F20').encode(text='label:N')
+    chart = (bars + text).properties(height=180, background='transparent')         .configure(font=f).configure_view(stroke=None)         .configure_axis(labelFont=f, titleFont=f)
+    st.altair_chart(chart, width='stretch', theme=None)
 
 
 def severity_step(pr: P.Project):
@@ -406,13 +425,16 @@ def severity_step(pr: P.Project):
         (f"{len(imgs['pre'])} + {len(imgs['post'])}", 'Sentinel-2 images', 'before + after the fire'),
     ])
     st.markdown('#### Hectares per class')
+    st.caption('Inside the fire perimeter.')
+    severity_chart(summary)
     rows = ['High', 'Moderate', 'Low', 'Unburned', 'Not evaluated']
-    st.table({
-        'Class': rows,
-        'Inside the perimeter (ha)': [f"{summary['inside_ha'][r]:,.0f}" for r in rows],
-        f'Outside, up to {P.STUDY_BUFFER_M / 1000:g} km (ha)':
-            [f"{summary['outside_ha'][r]:,.0f}" for r in rows],
-    })
+    with st.expander('Table, inside and outside the perimeter'):
+        st.table({
+            'Class': rows,
+            'Inside the perimeter (ha)': [f"{summary['inside_ha'][r]:,.0f}" for r in rows],
+            f'Outside, up to {P.STUDY_BUFFER_M / 1000:g} km (ha)':
+                [f"{summary['outside_ha'][r]:,.0f}" for r in rows],
+        })
     if evaluated:
         st.caption(f"High severity: {summary['inside_ha']['High'] / evaluated:.0%} of the "
                    f"evaluated area inside the perimeter "
@@ -426,23 +448,15 @@ def severity_step(pr: P.Project):
     severity_map(summary, arrays, pr.perimeter_file)
 
 
-def overlay_map(layers, perimeter_file: str | None, height: int = 480):
-    """Satellite map with image layers [(name, uri, bounds)] and the perimeter."""
-    import folium
-    from streamlit_folium import st_folium
+def overlay_map(layers, perimeter_file: str | None, legend_sections, note: str = '', height: int = 520):
+    """Satellite map with image layers [(name, uri, bounds, shown)], the perimeter and a legend."""
     bounds = layers[0][2]
-    centre = [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2]
-    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery', scrollWheelZoom=False)
-    for name, uri, b in layers:
-        folium.raster_layers.ImageOverlay(uri, b, name=name, opacity=0.9).add_to(m)
-    if perimeter_file and Path(perimeter_file).exists():
-        import geopandas as gpd
-        folium.GeoJson(gpd.read_file(perimeter_file).to_crs(4326), name='Perimeter',
-                       style_function=lambda _: {'color': '#FFFFFF', 'weight': 2,
-                                                 'fillOpacity': 0}).add_to(m)
-    folium.LayerControl(collapsed=False).add_to(m)
-    m.fit_bounds(bounds)
-    st_folium(m, height=height, width='stretch', returned_objects=[])
+    m = maps.base(bounds)
+    for name, uri, b, shown in layers:
+        maps.overlay(m, name, uri, b, opacity=0.9, show=shown)
+    maps.perimeter(m, perimeter_file)
+    maps.legend(m, legend_sections, note=note)
+    maps.show(m, bounds, height=height)
 
 
 def mask_step(pr: P.Project):
@@ -575,12 +589,11 @@ def mask_step(pr: P.Project):
     view = np.where(mask, 1, np.where(np.isfinite(codes), 2, 0)).astype('uint8')
     uri, bounds = sev.overlay_png(view, grid, colours=lc.MASK_COLOURS)
     suri, _ = sev.overlay_png(arrays['cls'], grid)
-    st.markdown('<span style="display:inline-block;width:.9em;height:.9em;margin-right:.3em;'
-                'background:rgba(0,200,120,.6)"></span>Vegetation to study '
-                '<span style="display:inline-block;width:.9em;height:.9em;margin:0 .3em 0 1em;'
-                'background:rgba(40,40,40,.45)"></span>Excluded', unsafe_allow_html=True)
-    overlay_map([('Burn severity (RBR)', suri, bounds), ('Mask', uri, bounds)],
-                pr.perimeter_file)
+    overlay_map([('Burn severity (RBR)', suri, bounds, False), ('Land-cover mask', uri, bounds, True)],
+                pr.perimeter_file,
+                [('Land-cover mask', [maps.swatch(maps.rgba(lc.MASK_COLOURS[1][:3] + (255,)), 'Vegetation to study'),
+                                      maps.swatch(maps.rgba(lc.MASK_COLOURS[2][:3] + (160,)), 'Excluded')])],
+                note='Burn severity: switch it on in Layers.')
 
 
 def inside_filled(pr: P.Project, summary: dict, arrays: dict):
@@ -698,13 +711,11 @@ def hft_step(pr: P.Project):
             colours[int(k)] = (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), 200)
         uri, bounds = sev.overlay_png(hft, summary['grid'], colours=colours)
         suri, _ = sev.overlay_png(arrays['cls'], summary['grid'])
-        legend = ''.join(
-            f'<span style="display:inline-block;width:.9em;height:.9em;margin:0 .3em 0 .8em;'
-            f'background:{c}"></span>{k}' for k, c in sorted(info.get('colours', {}).items(),
-                                                             key=lambda kv: int(kv[0])))
-        st.markdown('HFT ' + legend, unsafe_allow_html=True)
-        overlay_map([('Burn severity (RBR)', suri, bounds), ('HFTs', uri, bounds)],
-                    pr.perimeter_file)
+        hft_items = [maps.swatch(c, f'HFT {k}') for k, c in sorted(info.get('colours', {}).items(),
+                                                                    key=lambda kv: int(kv[0]))]
+        overlay_map([('Burn severity (RBR)', suri, bounds, False), ('Habitat Functional Types', uri, bounds, True)],
+                    pr.perimeter_file, [('Habitat Functional Types', hft_items)],
+                    note='Burn severity: switch it on in Layers.')
         heat = sorted((folder / 'hft').glob('heatmap_*.png'))
         if heat:
             with st.expander('Profile of each HFT (heat map of eHabitat+)'):
@@ -721,21 +732,16 @@ def hft_step(pr: P.Project):
 
 def plots_map(result, info, hft, summary, perimeter_file):
     import folium
-    from streamlit_folium import st_folium
     grid = summary['grid']
     colours = {}
     for k, c in info.get('colours', {}).items():
         c = c.lstrip('#')
         colours[int(k)] = (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), 120)
     uri, bounds = sev.overlay_png(hft, grid, colours=colours)
-    centre = [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2]
-    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery', scrollWheelZoom=False)
-    folium.raster_layers.ImageOverlay(uri, bounds, name='HFTs', opacity=0.7, show=False).add_to(m)
-    if perimeter_file and Path(perimeter_file).exists():
-        import geopandas as gpd
-        folium.GeoJson(gpd.read_file(perimeter_file).to_crs(4326), name='Perimeter',
-                       style_function=lambda _: {'color': '#FFFFFF', 'weight': 2, 'fillOpacity': 0}).add_to(m)
-    pairs = folium.FeatureGroup(name='Pairs').add_to(m)
+    m = maps.base(bounds)
+    maps.overlay(m, 'Habitat Functional Types', uri, bounds, opacity=0.7, show=False)
+    maps.perimeter(m, perimeter_file)
+    pairs = folium.FeatureGroup(name='Plots').add_to(m)
     by_pair = {}
     for p in result['plots']:
         by_pair.setdefault(p['pair'], []).append(p)
@@ -757,12 +763,13 @@ def plots_map(result, info, hft, summary, perimeter_file):
             folium.CircleMarker([p['lat'], p['lon']], radius=6 if not p['reserve'] else 5, color='#FFFFFF',
                                 weight=1.5, fill=True, fill_color=ui.CONTROL_BLUE, fill_opacity=opacity,
                                 tooltip=tip).add_to(pairs)
-    folium.LayerControl(collapsed=False).add_to(m)
-    m.fit_bounds(bounds)
-    st.markdown(f'<span class="ft-legend"><b style="color:{ui.UGR_RED}">▲</b> Burned plot &nbsp; '
-                f'<b style="color:{ui.CONTROL_BLUE}">●</b> Control plot &nbsp; pale: reserve &nbsp; '
-                'dashed line: pair</span>', unsafe_allow_html=True)
-    st_folium(m, height=560, width='stretch', returned_objects=[])
+    maps.legend(m, [('Plots', [maps.swatch(ui.UGR_RED, 'Burned', 'triangle'),
+                               maps.swatch(ui.CONTROL_BLUE, 'Control', 'circle'),
+                               maps.swatch(ui.UGR_RED, 'Burned, reserve', 'triangle', 0.4),
+                               maps.swatch(ui.CONTROL_BLUE, 'Control, reserve', 'circle', 0.4),
+                               maps.swatch('#231F20', 'Pair', 'line')])],
+                note='Point at a plot to see its code. HFTs: switch them on in Layers.')
+    maps.show(m, bounds, height=600)
 
 
 def plots_step(pr: P.Project):
@@ -950,7 +957,9 @@ def export_step(pr: P.Project):
 with st.sidebar:
     ui.sidebar_brand(__version__, P.PROTOCOL_VERSION)
     pr = project()
-    st.session_state.setdefault('step', 'fire')
+    if 'step' not in st.session_state:           # ?step=plots opens the app at that step
+        wanted_step = st.query_params.get('step', 'fire')
+        st.session_state.step = wanted_step if wanted_step in dict(STEPS) else 'fire'
     with st.container(key='stepper'):
         for key, label in STEPS:
             name = label.split('·', 1)[1].strip()
@@ -967,8 +976,7 @@ with st.sidebar:
     st.write('')
     if pr.fire_name:
         dates = pr.fire_start if pr.fire_start == pr.fire_end else f'{pr.fire_start} → {pr.fire_end}'
-        ui.firebox(pr.code, f'{pr.fire_name}, {COUNTRIES.get(pr.country, pr.country)}', dates,
-                   str(storage.data_dir() / pr.code))
+        ui.firebox(pr.code, f'{pr.fire_name}, {COUNTRIES.get(pr.country, pr.country)}', dates)
     with st.expander('Your fires'):
         saved = storage.list_projects()
         if saved:
@@ -1070,16 +1078,16 @@ if step == 'fire':
         try:
             import folium
             import geopandas as gpd
-            from streamlit_folium import st_folium
             g = gpd.read_file(pr.perimeter_file).to_crs(4326)
             ha = g.to_crs(g.estimate_utm_crs()).area.sum() / 1e4
             st.success(f'Perimeter: {Path(pr.perimeter_file).name} · {ha:,.0f} ha')
             b = g.total_bounds
-            m = folium.Map(tiles='Esri.WorldImagery', scrollWheelZoom=False)
-            folium.GeoJson(g, style_function=lambda _: {
-                'color': ui.UGR_RED, 'weight': 2, 'fillOpacity': 0.1}).add_to(m)
-            m.fit_bounds([[b[1], b[0]], [b[3], b[2]]])
-            st_folium(m, height=420, width='stretch', returned_objects=[])
+            bounds = [[b[1], b[0]], [b[3], b[2]]]
+            m = maps.base(bounds)
+            folium.GeoJson(g, name='Fire perimeter', style_function=lambda _: {
+                'color': ui.UGR_RED, 'weight': 2.5, 'fillColor': ui.UGR_RED, 'fillOpacity': 0.12}).add_to(m)
+            maps.legend(m, [('Fire', [maps.swatch(ui.UGR_RED, f'Perimeter · {ha:,.0f} ha', 'solid')])])
+            maps.show(m, bounds, height=440)
         except Exception as exc:                      # noqa: BLE001
             ui.error('The perimeter could not be read. Check that it is a polygon layer with a '
                      'coordinate system.', exc)

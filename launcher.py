@@ -44,9 +44,9 @@ _PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>{title}</title><style>
 html,body{{height:100%;margin:0}}
 body{{display:flex;align-items:center;justify-content:center;background:#F7F5F3;
-color:#231F20;font-family:"Gill Sans","Gill Sans MT","Segoe UI",system-ui,sans-serif}}
+color:#231F20;font-family:"Source Sans 3","Segoe UI",system-ui,sans-serif}}
 .box{{max-width:34em;padding:2em;text-align:center}}
-h1{{color:#231F20;font-family:"Minion Pro",Georgia,serif;font-weight:500;font-size:1.9em;margin:0 0 .4em}} p{{line-height:1.5;margin:.4em 0}}
+h1{{color:#231F20;font-family:"Source Serif 4",Georgia,serif;font-weight:500;font-size:1.9em;margin:0 0 .4em}} p{{line-height:1.5;margin:.4em 0}}
 .spin{{width:2.2em;height:2.2em;margin:1.4em auto 0;border-radius:50%;
 border:.3em solid #F7E4E5;border-top-color:#CB2A31;animation:s 1s linear infinite}}
 @keyframes s{{to{{transform:rotate(360deg)}}}}
