@@ -24,8 +24,6 @@ from . import protocol as P
 CLASS_NAMES = {0: 'Not evaluated', 1: 'Unburned', 2: 'Low', 3: 'Moderate', 4: 'High'}
 CLASS_COLOURS = {0: (0, 0, 0, 0), 1: (26, 152, 80, 200), 2: (254, 224, 139, 210),
                  3: (244, 109, 67, 220), 4: (165, 0, 38, 230)}
-NO_DATA = -9999.0
-BLOCK = 512
 
 
 # ---------------------------------------------------------------- dates and grid
@@ -129,45 +127,6 @@ def _ee_images(perimeter_wgs84, grid, w):
     return stack, info
 
 
-def _read_blocks(stack, grid, bands, progress=None):
-    """computePixels in blocks of BLOCK x BLOCK pixels -> (height, width, bands)."""
-    import time
-
-    import ee
-    try:
-        ee.data.setDeadline(300_000)
-    except Exception:                                    # noqa: BLE001
-        pass
-    img = stack.unmask(NO_DATA, False)
-    s, W, H = grid['res'], grid['width'], grid['height']
-    out = np.full((H, W, len(bands)), np.nan, dtype='float32')
-    blocks = [(c, r) for r in range(0, H, BLOCK) for c in range(0, W, BLOCK)]
-    for i, (c, r) in enumerate(blocks):
-        w, h = min(BLOCK, W - c), min(BLOCK, H - r)
-        last = None
-        for attempt in range(3):
-            try:
-                arr = ee.data.computePixels({
-                    'expression': img, 'fileFormat': 'NUMPY_NDARRAY', 'bandIds': bands,
-                    'grid': {'dimensions': {'width': w, 'height': h},
-                             'affineTransform': {'scaleX': s, 'shearX': 0,
-                                                 'translateX': grid['x0'] + c * s,
-                                                 'shearY': 0, 'scaleY': -s,
-                                                 'translateY': grid['y0'] - r * s},
-                             'crsCode': f"EPSG:{grid['epsg']}"}})
-                out[r:r + h, c:c + w] = np.stack([arr[b] for b in bands], -1)
-                break
-            except Exception as e:                       # noqa: BLE001
-                last = e
-                time.sleep(4 * (attempt + 1))
-        else:
-            raise RuntimeError(f'Earth Engine did not return part of the map ({last}).')
-        if progress:
-            progress((i + 1) / len(blocks))
-    out[out == NO_DATA] = np.nan
-    return out
-
-
 # ---------------------------------------------------------------- classes and summary
 def classify(rbr: np.ndarray, nbr_pre: np.ndarray) -> np.ndarray:
     cls = np.zeros(rbr.shape, dtype='uint8')
@@ -205,8 +164,9 @@ def compute(perimeter_path, fire_start, fire_end, out_dir, progress=None) -> dic
                            + ' window. Check the fire dates.')
     say(0.1, f"Downloading the severity map ({grid['width']} × {grid['height']} pixels)")
     bands = ['nbr_pre', 'nbr_post', 'dnbr', 'rbr']
-    data = _read_blocks(stack, grid, bands,
-                        lambda f: say(0.1 + 0.8 * f, 'Downloading the severity map'))
+    from . import gee
+    data = gee.read_grid(stack, grid, bands,
+                         lambda f: say(0.1 + 0.8 * f, 'Downloading the severity map'))
     say(0.92, 'Classifying')
     arrays = {b: data[..., i] for i, b in enumerate(bands)}
     inside = rasterize_inside(perim, grid)
@@ -241,9 +201,10 @@ def load(out_dir):
 
 
 # ---------------------------------------------------------------- map overlay
-def overlay_png(cls: np.ndarray, grid: dict, max_side: int = 1600):
-    """Class map as a PNG (data URI) reprojected to a regular lon/lat grid, and its
-    bounds [[south, west], [north, east]] for folium.ImageOverlay."""
+def overlay_png(cls: np.ndarray, grid: dict, max_side: int = 1600, colours=None):
+    """Class map (uint8 codes) as a PNG (data URI) reprojected to a regular lon/lat
+    grid, and its bounds [[south, west], [north, east]] for folium.ImageOverlay.
+    colours: {code: (r, g, b, a)}; codes not listed are transparent."""
     import base64
     import io
 
@@ -271,7 +232,10 @@ def overlay_png(cls: np.ndarray, grid: dict, max_side: int = 1600):
     ok = (col >= 0) & (col < W) & (row >= 0) & (row < H)
     sampled = np.zeros(LON.shape, dtype='uint8')
     sampled[ok] = cls[row[ok], col[ok]]
-    lut = np.array([CLASS_COLOURS[i] for i in range(5)], dtype='uint8')
+    colours = colours or CLASS_COLOURS
+    lut = np.zeros((256, 4), dtype='uint8')
+    for k, c in colours.items():
+        lut[k] = c
     buf = io.BytesIO()
     Image.fromarray(lut[sampled], 'RGBA').save(buf, 'PNG')
     uri = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()

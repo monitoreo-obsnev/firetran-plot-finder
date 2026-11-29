@@ -51,29 +51,22 @@ CONTROL_MIN_DIST_FROM_PERIMETER_M = 200
 PRE_WINDOW_DAYS = (-60, -1)
 POST_WINDOW_DAYS = (21, 46)
 
+# Land-cover mask: the user's own map, CORINE (Europe) or one global map (FIRETRAN
+# decision, 29-11-2026). No default: the user must choose.
 LAND_COVER_OPTIONS = {
-    'none': 'No mask',
-    'upload': 'Upload my own mask',
-    'worldcover': 'ESA WorldCover 10 m (global)',
-    'dynamicworld': 'Dynamic World 10 m (global)',
-    'corine': 'CORINE Land Cover 100 m (Europe only)',
-    'modis': 'MODIS Land Cover 500 m (global)',
+    'upload': 'My own map',
+    'corine': 'CORINE Land Cover, 100 m (Europe)',
+    'worldcover': 'ESA WorldCover, 10 m (whole world)',
 }
 
 # One line under each option of the mask step.
 LAND_COVER_HELP = {
-    'none': 'Plots can fall on any land cover inside the HFTs (including crops or '
-            'urban areas).',
-    'upload': 'Your own local map: the most accurate option if you have one.',
-    'worldcover': 'European Space Agency map from Sentinel-1 and Sentinel-2, one '
-                  'year (2020 or 2021), 11 classes.',
-    'dynamicworld': 'Google and World Resources Institute map from Sentinel-2, '
-                    'updated with every image; the app uses the classes of the year '
-                    'before the fire.',
-    'corine': 'European Environment Agency map, 44 classes, updated every 6 years; '
-              'coarse for 10 m plots.',
-    'modis': 'NASA yearly map, 17 classes; very coarse, only if nothing else covers '
-             'your area.',
+    'upload': 'A local map of land cover or vegetation (GeoTIFF of classes, or '
+              'polygons). The most accurate option if you have one.',
+    'corine': 'European Environment Agency map, 44 classes, updated every 6 years; the '
+              'app uses the last edition before the fire. Coarse for 10 m plots.',
+    'worldcover': 'European Space Agency map from Sentinel-1 and Sentinel-2, 11 '
+                  'classes, for 2020 and 2021. For countries outside Europe.',
 }
 
 
@@ -126,8 +119,10 @@ class Project:
     fire_end: str = ''
     perimeter_source: str = 'upload'   # 'upload' | 'monitoreo'
     perimeter_file: str = ''
-    mask: str = 'none'
+    mask: str = ''                # '' (not chosen yet) | 'upload' | 'corine' | 'worldcover'
     mask_file: str = ''
+    mask_column: str = ''         # polygons: attribute with the classes ('' = all)
+    mask_classes: list[int] = field(default_factory=list)
     plots_per_hft: int = 3        # pairs (IN + OUT) per HFT
     reserves_per_hft: int = 2
     min_plot_distance_m: int = 100
@@ -147,4 +142,6 @@ class Project:
     @classmethod
     def from_dict(cls, d: dict) -> 'Project':
         known = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        if known.get('mask') not in LAND_COVER_OPTIONS:
+            known['mask'] = ''
         return cls(**known)

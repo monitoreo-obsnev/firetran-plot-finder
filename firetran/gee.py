@@ -133,6 +133,52 @@ def initialize(project: str | None = None) -> tuple[bool, str]:
     return True, f'Earth Engine with the shared MonitorEO account (project {proj})'
 
 
+NO_DATA = -9999.0
+BLOCK = 512
+
+
+def read_grid(image, grid: dict, bands: list[str], progress=None):
+    """Values of an Earth Engine image on the app grid (UTM, grid['res'] m, nearest
+    neighbour), downloaded in blocks with computePixels -> float32 array
+    (height, width, bands), NaN where the image has no data."""
+    import time
+
+    import ee
+    import numpy as np
+    try:
+        ee.data.setDeadline(300_000)
+    except Exception:                                    # noqa: BLE001
+        pass
+    img = image.toFloat().unmask(NO_DATA, False)
+    s, W, H = grid['res'], grid['width'], grid['height']
+    out = np.full((H, W, len(bands)), np.nan, dtype='float32')
+    blocks = [(c, r) for r in range(0, H, BLOCK) for c in range(0, W, BLOCK)]
+    for i, (c, r) in enumerate(blocks):
+        w, h = min(BLOCK, W - c), min(BLOCK, H - r)
+        last = None
+        for attempt in range(3):
+            try:
+                arr = ee.data.computePixels({
+                    'expression': img, 'fileFormat': 'NUMPY_NDARRAY', 'bandIds': bands,
+                    'grid': {'dimensions': {'width': w, 'height': h},
+                             'affineTransform': {'scaleX': s, 'shearX': 0,
+                                                 'translateX': grid['x0'] + c * s,
+                                                 'shearY': 0, 'scaleY': -s,
+                                                 'translateY': grid['y0'] - r * s},
+                             'crsCode': f"EPSG:{grid['epsg']}"}})
+                out[r:r + h, c:c + w] = np.stack([arr[b] for b in bands], -1)
+                break
+            except Exception as e:                       # noqa: BLE001
+                last = e
+                time.sleep(4 * (attempt + 1))
+        else:
+            raise RuntimeError(f'Earth Engine did not return part of the map ({last}).')
+        if progress:
+            progress((i + 1) / len(blocks))
+    out[out == NO_DATA] = np.nan
+    return out
+
+
 def ready() -> bool:
     return _ready
 

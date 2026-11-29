@@ -37,4 +37,8 @@ Each fire is kept in `~/FIRETRAN/<fire code>/`.
   Engine (shared MonitorEO account by default), with the dNBR offset of Parks et al.
   (2014); saved as `severity.npz` and `severity.json` in the fire folder. Los Guájares
   2022: 1,979 ha of high severity, 57 % of the evaluated area, in about 3 minutes.
-- Steps 3–6 (mask, HFTs, plots, export): interface only; the calculations are next.
+- Step 3 (land-cover mask): done. The user's own map (GeoTIFF of classes read
+  without GDAL, including LZW; or polygons), CORINE (last edition before the fire)
+  or ESA WorldCover; the user ticks the classes and the mask updates instantly.
+  Saved as `mask.npz` and `mask.json`.
+- Steps 4–6 (HFTs, plots, export): interface only; the calculations are next.

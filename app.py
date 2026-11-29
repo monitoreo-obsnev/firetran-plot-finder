@@ -13,6 +13,7 @@ import datetime as dt
 import sys
 from pathlib import Path
 
+import numpy as np
 import streamlit as st
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -20,6 +21,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from firetran import __version__                      # noqa: E402
 from firetran import protocol as P                     # noqa: E402
 from firetran import gee                               # noqa: E402
+from firetran import geotiff                           # noqa: E402
+from firetran import landcover as lc                   # noqa: E402
 from firetran import severity as sev                   # noqa: E402
 from firetran import storage                           # noqa: E402
 
@@ -128,9 +131,28 @@ HELP = {
         'on crops, roads, water or buildings. There is no default because global maps '
         'can differ a lot from reality: your own, local map is the best option.'),
     'mask_upload': (
-        'A raster (GeoTIFF, .tif) with your land-cover classes, or polygons '
-        '(GeoPackage, GeoJSON or zipped shapefile) of the area to study. Any coordinate '
-        'system.'),
+        'A GeoTIFF (.tif) whose pixels are classes (whole numbers: for example 0 = '
+        'vegetation, 1 = crops), in any coordinate system with an EPSG code; or a '
+        'polygon layer (GeoPackage, GeoJSON, KML or a zipped shapefile) of the '
+        'vegetation, or of land-cover classes in one of its columns. It must cover the '
+        'fire and 2 km around it.'),
+    'mask_sources': (
+        'Use your own map if you have one: it is usually more detailed and more accurate '
+        'than the European or global maps. In Europe, CORINE is the common reference. '
+        'Outside Europe, WorldCover is the only one available at 10 m, but it often '
+        'classifies olive groves and orchards as tree cover.'),
+    'mask_column': (
+        'If your polygons have a column with land-cover classes, choose it and then '
+        'pick which classes count. If you leave it empty, every polygon counts as '
+        'vegetation to study.'),
+    'mask_classes': (
+        'Tick the classes where plots can go: usually forests, shrublands and natural '
+        'grasslands. Leave out crops, urban areas, water and bare ground. The map and '
+        'the hectares update as you change them.'),
+    'candidates': (
+        'These areas are only an upper limit: plots also need a homogeneous 3 × 3 '
+        'block, the same HFT, a maximum slope and a minimum distance from the '
+        'perimeter (step 5).'),
     'hft': (
         'Habitat Functional Types (HFTs) are areas with similar climate, topography '
         'and ecosystem functioning (for example, how green the vegetation is through '
@@ -331,6 +353,154 @@ def severity_step(pr: P.Project):
     severity_map(summary, arrays, pr.perimeter_file)
 
 
+def overlay_map(layers, perimeter_file: str | None, height: int = 480):
+    """Satellite map with image layers [(name, uri, bounds)] and the perimeter."""
+    import folium
+    from streamlit_folium import st_folium
+    bounds = layers[0][2]
+    centre = [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2]
+    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery')
+    for name, uri, b in layers:
+        folium.raster_layers.ImageOverlay(uri, b, name=name, opacity=0.9).add_to(m)
+    if perimeter_file and Path(perimeter_file).exists():
+        import geopandas as gpd
+        folium.GeoJson(gpd.read_file(perimeter_file).to_crs(4326), name='Perimeter',
+                       style_function=lambda _: {'color': '#FFFFFF', 'weight': 2,
+                                                 'fillOpacity': 0}).add_to(m)
+    folium.LayerControl(collapsed=False).add_to(m)
+    m.fit_bounds(bounds)
+    st_folium(m, height=height, width='stretch', returned_objects=[])
+
+
+def mask_step(pr: P.Project):
+    if not pr.fire_name:
+        st.warning('Enter the fire in step 1 first.')
+        return
+    folder = storage.fire_dir(pr)
+    summary, arrays = sev.load(folder)
+    if summary is None:
+        st.warning('Calculate the burn severity in step 2 first (the mask uses the same '
+                   'map grid).')
+        return
+    grid = summary['grid']
+
+    keys = list(P.LAND_COVER_OPTIONS)
+    choice = st.radio('Land-cover map', keys,
+                      index=keys.index(pr.mask) if pr.mask in keys else None,
+                      format_func=P.LAND_COVER_OPTIONS.get,
+                      captions=[P.LAND_COVER_HELP[k] for k in keys],
+                      help=HELP['mask_sources'])
+    if choice is None:
+        return
+    if choice != pr.mask:
+        pr.mask, pr.mask_classes = choice, []
+        storage.save(pr)
+
+    if pr.mask == 'upload':
+        up = st.file_uploader('Your map: GeoTIFF of classes, or polygons (GeoPackage, '
+                              'GeoJSON, KML or zipped shapefile)',
+                              type=['tif', 'tiff', 'gpkg', 'geojson', 'json', 'kml', 'zip'],
+                              help=HELP['mask_upload'])
+        if up is not None:
+            dest = folder / f'mask_{up.name}'
+            if not dest.exists() or dest.stat().st_size != up.size:
+                dest.write_bytes(up.getvalue())
+            if pr.mask_file != str(dest):
+                pr.mask_file, pr.mask_classes = str(dest), []
+                storage.save(pr)
+        if not (pr.mask_file and Path(pr.mask_file).exists()):
+            return
+        st.caption(f'Your map: {Path(pr.mask_file).name}')
+        if not geotiff.is_raster(pr.mask_file):
+            try:
+                cols = geotiff.polygon_columns(pr.mask_file)
+            except Exception as exc:                     # noqa: BLE001
+                st.error(f'The layer could not be read: {exc}')
+                return
+            options = [''] + cols
+            col = st.selectbox(
+                'Classes from the column', options,
+                index=options.index(pr.mask_column) if pr.mask_column in options else 0,
+                format_func=lambda c: c or '— none: every polygon is vegetation to study —',
+                help=HELP['mask_column'])
+            if col != pr.mask_column:
+                pr.mask_column, pr.mask_classes = col, []
+                storage.save(pr)
+
+    info, codes = lc.load_saved(folder)
+    wanted = {'source': pr.mask,
+              'file': pr.mask_file if pr.mask == 'upload' else '',
+              'column': pr.mask_column if pr.mask == 'upload' else ''}
+    loaded = info is not None and all(info.get(k, '') == v for k, v in wanted.items()) \
+        and info.get('grid') == grid
+    if not loaded:
+        if st.button('Load the land-cover map', type='primary'):
+            if pr.mask != 'upload' and not earth_engine(pr):
+                return
+            bar = st.progress(0.0, 'Starting…')
+            try:
+                lc.load(pr.mask, grid, pr.year, folder, file=wanted['file'],
+                        column=wanted['column'],
+                        progress=lambda f, t: bar.progress(min(f, 1.0), t))
+            except Exception as exc:                     # noqa: BLE001
+                st.error(f'The land-cover map could not be loaded: {exc}')
+                return
+            pr.mask_classes = []
+            storage.save(pr)
+            st.rerun()
+        if pr.mask != 'upload':
+            st.caption('It takes less than a minute.')
+        return
+
+    name = P.LAND_COVER_OPTIONS[pr.mask].split(',')[0]
+    if info.get('edition'):
+        name += f" {info['edition']}"
+    if info.get('note'):
+        st.warning(info['note'])
+    labels = {int(k): v for k, v in info['labels'].items()}
+    area = {int(k): v for k, v in info['area_ha'].items()}
+    order = sorted(labels, key=lambda c: -area.get(c, 0))
+    default = pr.mask_classes or lc.default_classes(pr.mask, info['labels'])
+    chosen = st.multiselect(
+        f'Classes of {name} that count as vegetation to study', order,
+        default=[c for c in default if c in labels],
+        format_func=lambda c: f'{labels[c]} ({area.get(c, 0):,.0f} ha)',
+        help=HELP['mask_classes'])
+    if not chosen:
+        st.info('Choose at least one class.')
+        return
+    mask = lc.build(codes, chosen)
+    s = lc.summarise(mask, codes, arrays['inside'], arrays['cls'], grid['res'])
+    if sorted(chosen) != sorted(pr.mask_classes) or lc.load_mask(folder)[0] is None:
+        pr.mask_classes = sorted(int(c) for c in chosen)
+        lc.save_mask(folder, mask, info, chosen, s)
+        storage.save(pr)
+
+    st.markdown('**Result**')
+    st.table({
+        '': ['Vegetation to study (mask)', 'High severity', 'Unburned'],
+        'Inside the perimeter (ha)': [
+            f"{s['mask_inside_ha']:,.0f} of {s['perimeter_ha']:,.0f}",
+            f"{s['high_in_mask_ha']:,.0f} of {s['high_ha']:,.0f} in the mask", '—'],
+        f'Outside, up to {P.STUDY_BUFFER_M / 1000:g} km (ha)': [
+            f"{s['mask_outside_ha']:,.0f}", '—',
+            f"{s['unburned_outside_in_mask_ha']:,.0f} of {s['unburned_outside_ha']:,.0f} "
+            'in the mask'],
+    })
+    st.caption('High severity in the mask is where burned plots can go; unburned in the '
+               'mask, outside the fire, is where control plots can go.',
+               help=HELP['candidates'])
+    view = np.where(mask, 1, np.where(np.isfinite(codes), 2, 0)).astype('uint8')
+    uri, bounds = sev.overlay_png(view, grid, colours=lc.MASK_COLOURS)
+    suri, _ = sev.overlay_png(arrays['cls'], grid)
+    st.markdown('<span style="display:inline-block;width:.9em;height:.9em;margin-right:.3em;'
+                'background:rgba(0,200,120,.6)"></span>Vegetation to study '
+                '<span style="display:inline-block;width:.9em;height:.9em;margin:0 .3em 0 1em;'
+                'background:rgba(40,40,40,.45)"></span>Excluded', unsafe_allow_html=True)
+    overlay_map([('Burn severity (RBR)', suri, bounds), ('Mask', uri, bounds)],
+                pr.perimeter_file)
+
+
 # ---------------------------------------------------------------- sidebar
 with st.sidebar:
     st.markdown('### 🔥 FIRETRAN')
@@ -477,25 +647,9 @@ elif step == 'mask':
                 'example, forest and shrubland). Plots are only placed inside it. '
                 '**There is no default**: if you have your own map, it is the best '
                 'option.')
-    keys = list(P.LAND_COVER_OPTIONS)
-    pr.mask = st.radio('Mask', keys, index=keys.index(pr.mask),
-                       format_func=P.LAND_COVER_OPTIONS.get,
-                       captions=[P.LAND_COVER_HELP[k] for k in keys])
-    if pr.mask == 'upload':
-        up = st.file_uploader('Raster (GeoTIFF) or polygons (GeoPackage, GeoJSON, '
-                              'zipped shapefile)',
-                              type=['tif', 'tiff', 'gpkg', 'geojson', 'zip'],
-                              help=HELP['mask_upload'])
-        if up is not None and pr.fire_name:
-            dest = storage.fire_dir(pr) / f'mask_{up.name}'
-            dest.write_bytes(up.getvalue())
-            pr.mask_file = str(dest)
-        if pr.mask_file:
-            st.success(f'Mask: {Path(pr.mask_file).name}')
-    if pr.mask != 'none':
-        soon('You will choose which land-cover classes count as the vegetation to '
-             'study.')
-    next_button('mask', disabled=pr.mask == 'upload' and not pr.mask_file)
+    mask_step(pr)
+    next_button('mask', disabled=lc.load_mask(storage.fire_dir(pr))[0] is None
+                if pr.fire_name else True)
 
 
 # ---------------------------------------------------------------- 4 HFT

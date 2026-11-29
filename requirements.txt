@@ -13,4 +13,6 @@ requests>=2.31
 # Sentinel-2 and severity are computed in Earth Engine (shared MonitorEO account by
 # default), so no GDAL/rasterio is needed on the user's computer.
 earthengine-api>=1.4
+# The user's GeoTIFF masks are read with tifffile (pure Python, no GDAL).
+tifffile>=2022.8.12
 pytest
