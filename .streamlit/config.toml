@@ -5,6 +5,22 @@ backgroundColor = "#F7F5F3"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#231F20"
 font = "sans serif"
+borderColor = "#DDD7D3"
+showWidgetBorder = true
+baseRadius = "0.375rem"
+buttonRadius = "0.375rem"
+linkColor = "#CB2A31"
+showSidebarBorder = false
+dataframeHeaderBackgroundColor = "#F7F5F3"
+dataframeBorderColor = "#E4DFDC"
+
+[theme.sidebar]
+# light sidebar with the six steps (firetran/ui.py draws the numbers; same as ui.LOOKS['light'])
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F7F5F3"
+textColor = "#231F20"
+borderColor = "#E4DFDC"
+primaryColor = "#CB2A31"
 
 [server]
 maxUploadSize = 200

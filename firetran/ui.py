@@ -64,6 +64,31 @@ FONT_SETS = {
 FONT = 'source'                   # the typeface of the app (?font=ugr|inter|plex to try others)
 
 
+# Colours of the sidebar and of the strong rules. 'light' is calmer and closer to ugr.es (white with
+# red accents); 'dark' is a charcoal sidebar. The sidebar widgets also take colours from the theme
+# (.streamlit/config.toml and launcher.py, [theme.sidebar]): keep them in step with the look.
+LOOKS = {
+    'light': {
+        'css': '--side:#FFFFFF; --side-edge:#E4DFDC; --side-text:#3F3B3C; --side-strong:#231F20; --side-muted:#8A8381; '
+               '--side-line:#ECE8E6; --side-hover:#F6F3F2; --side-on-bg:transparent; --side-on-text:#CB2A31; '
+               '--step-ring:#CFC8C5; --step-on-bg:transparent; --step-on-fg:#CB2A31; --tick-bg:#EFEBE9; --tick-fg:#231F20; '
+               '--side-card:#F7F5F3; --side-btn:#CFC8C5; --side-link:#CB2A31; --rule:#BDB5B2;',
+        'theme': {'backgroundColor': '#FFFFFF', 'secondaryBackgroundColor': '#F7F5F3', 'textColor': '#231F20',
+                  'borderColor': '#E4DFDC', 'primaryColor': '#CB2A31'},
+    },
+    'dark': {
+        'css': '--side:#262223; --side-edge:#262223; --side-text:#EEE9E7; --side-strong:#FFFFFF; --side-muted:#A49B98; '
+               '--side-line:rgba(255,255,255,.10); --side-hover:rgba(255,255,255,.06); --side-on-bg:rgba(255,255,255,.09); '
+               '--side-on-text:#FFFFFF; --step-ring:#6A6260; --step-on-bg:#CB2A31; --step-on-fg:#FFFFFF; --tick-bg:#4B4445; '
+               '--tick-fg:#FFFFFF; --side-card:rgba(255,255,255,.06); --side-btn:rgba(255,255,255,.22); --side-link:#F2A6AA; '
+               '--rule:#231F20;',
+        'theme': {'backgroundColor': '#262223', 'secondaryBackgroundColor': '#3A3536', 'textColor': '#EEE9E7',
+                  'borderColor': '#4A4344', 'primaryColor': '#CB2A31'},
+    },
+}
+LOOK = 'light'                    # the look of the app (?look=light|dark to try the other)
+
+
 def font_set() -> dict:
     return FONT_SETS.get(st.session_state.get('font', FONT), FONT_SETS[FONT])
 
@@ -73,78 +98,153 @@ CSS = """
 @import url('https://fonts.googleapis.com/css2?__GOOGLE__&display=swap');
 :root{
   --ugr:#CB2A31; --ugr-dark:#9E1F25; --ugr-soft:#F7E4E5; --ink:#231F20; --paper:#F7F5F3;
-  --text:#4A4747; --muted:#6B6767; --line:#E2DEDC;
+  --text:#3F3B3C; --muted:#6B6767; --line:#E4DFDC; --line2:#CFC8C5;
+  __LOOK__
   --sans:__SANS__;
   --serif:__SERIF__;
-  --shadow:0 1px 2px rgba(35,31,32,.06),0 8px 24px -12px rgba(35,31,32,.14);
+  --r:6px;
 }
+
+/* ---------- type */
 [data-testid="stApp"] td, [data-testid="stApp"] th, .ft-kpi .v{font-variant-numeric:lining-nums tabular-nums}
 html, body, [data-testid="stApp"], [data-testid="stApp"] p, [data-testid="stApp"] li,
 [data-testid="stApp"] label, [data-testid="stApp"] input, [data-testid="stApp"] textarea,
 [data-testid="stApp"] button, [data-testid="stApp"] td, [data-testid="stApp"] th,
 [data-testid="stMarkdownContainer"]{font-family:var(--sans)}
 [data-testid="stApp"]{background:var(--paper);color:var(--text)}
-[data-testid="stHeader"]{background:transparent}
-[data-testid="stMainBlockContainer"], .block-container{max-width:1180px;padding:2.2rem 3rem 3rem}
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] p,
+[data-testid="stMain"] [data-testid="stMarkdownContainer"] li{font-size:15.5px;line-height:1.55;color:var(--text)}
+[data-testid="stMain"] strong{color:var(--ink)}
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p{color:var(--muted)!important;font-size:13px!important}
 
-/* titles */
+/* ---------- no Streamlit chrome: toolbar, running man, menu, anchors, sidebar arrow */
+[data-testid="stHeader"]{background:transparent;height:0}
+[data-testid="stToolbar"], [data-testid="stDecoration"], [data-testid="stStatusWidget"],
+[data-testid="stMainMenu"], #MainMenu, footer,
+[data-testid="stHeaderActionElements"], [data-testid="stSidebarCollapseButton"]{display:none!important}
+
+/* ---------- layout and rhythm */
+[data-testid="stMainBlockContainer"], .block-container{max-width:1080px;padding:2.6rem 3rem 3rem}
+[data-testid="stMain"] [data-testid="stVerticalBlock"]{gap:.75rem}
+
+/* ---------- titles */
 [data-testid="stMain"] h1, [data-testid="stMain"] h2, [data-testid="stMain"] h3{
-  font-family:var(--serif)!important;color:var(--ink);font-weight:500;letter-spacing:0}
-[data-testid="stMain"] h3{font-size:2.6rem;line-height:1.08;padding:.1rem 0 .4rem}
-[data-testid="stMain"] h4{font-family:var(--serif);font-size:1.5rem;font-weight:500;color:var(--ink)}
-.ft-crumb{font:600 12px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--ugr);margin-bottom:.2rem}
+  font-family:var(--serif)!important;color:var(--ink);font-weight:500;letter-spacing:-.005em}
+[data-testid="stMain"] h3{font-size:2.5rem;line-height:1.08;padding:.05rem 0 .2rem}
+[data-testid="stMain"] h4{font-family:var(--serif)!important;font-size:1.3rem;font-weight:500;color:var(--ink);padding:.9rem 0 0}
+.ft-crumb{font:600 11.5px var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--ugr);margin-bottom:.1rem}
 
-/* sidebar */
-[data-testid="stSidebar"]{background:#fff;border-right:1px solid var(--line)}
-[data-testid="stSidebar"] [data-testid="stSidebarContent"]{padding-top:.4rem}
-.ft-brand{display:flex;flex-direction:column;gap:.9rem;margin:.2rem 0 .4rem}
-.ft-brand img{width:112px;height:auto}
-.ft-app .t{font:600 19px var(--serif);letter-spacing:.005em;color:var(--ink);line-height:1.1}
-.ft-app .s{font-size:12.5px;color:var(--muted);margin-top:2px}
-.st-key-stepper button{justify-content:flex-start;border:0;background:transparent;color:var(--ink);
-  font-size:14.5px;padding:.42rem .65rem;border-radius:8px;min-height:0;box-shadow:none}
-.st-key-stepper button > div, .st-key-stepper button > div > span{justify-content:flex-start;text-align:left;width:100%}
-.st-key-stepper button span[data-testid="stIconMaterial"]{color:var(--muted)}
-.st-key-stepper button[kind="primary"] span[data-testid="stIconMaterial"]{color:var(--ugr)}
-.st-key-stepper button:hover{background:#F4F2F1;color:var(--ink)}
-.st-key-stepper button p{font-size:14.5px}
-.st-key-stepper button[kind="primary"]{background:var(--ugr-soft);color:var(--ugr-dark);font-weight:600}
-.st-key-stepper button[kind="primary"] p{font-weight:600}
-.st-key-stepper [data-testid="stVerticalBlock"]{gap:.15rem}
-.ft-firebox{padding:.8rem .9rem;border-radius:10px;background:#F4F4F4;font-size:12.5px;color:var(--muted);line-height:1.45}
-.ft-firebox b{color:var(--ink);letter-spacing:.04em}
+/* ---------- the "?" help marks: quiet until pointed at */
+button[aria-label^="Help"]{opacity:.32;transition:opacity .15s}
+button[aria-label^="Help"]:hover, label:hover button[aria-label^="Help"]{opacity:1}
+button[aria-label^="Help"] svg{width:13px;height:13px}
 
-/* buttons */
-[data-testid="stMain"] .stButton button, [data-testid="stMain"] .stDownloadButton button{border-radius:999px;padding:.45rem 1.2rem;font-weight:600}
-[data-testid="stMain"] .stButton button[kind="primary"]{background:var(--ugr);border-color:var(--ugr)}
-[data-testid="stMain"] .stButton button[kind="primary"]:hover{background:var(--ugr-dark);border-color:var(--ugr-dark)}
+/* ---------- buttons: square-ish, flat */
+[data-testid="stMain"] [data-testid^="stBaseButton-primary"], [data-testid="stMain"] [data-testid^="stBaseButton-secondary"]{
+  border-radius:var(--r);font-weight:600;padding:.5rem 1.1rem;min-height:2.45rem;box-shadow:none;transition:background .15s,border-color .15s}
+[data-testid="stMain"] [data-testid^="stBaseButton-primary"]{background:var(--ugr);border:1px solid var(--ugr);color:#fff}
+[data-testid="stMain"] [data-testid^="stBaseButton-primary"]:hover{background:var(--ugr-dark);border-color:var(--ugr-dark);color:#fff}
+[data-testid="stMain"] [data-testid^="stBaseButton-secondary"]{background:#fff;border:1px solid var(--line2);color:var(--ink)}
+[data-testid="stMain"] [data-testid^="stBaseButton-secondary"]:hover{border-color:var(--ink);color:var(--ink);background:#fff}
+[data-testid="stMain"] [data-testid^="stBaseButton"] p{font-weight:600;color:inherit!important}
 
-/* cards */
-.ft-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:14px;margin:.6rem 0 1.1rem}
-.ft-kpi{background:#fff;border-radius:14px;padding:16px 18px 14px;box-shadow:var(--shadow)}
-.ft-kpi .v{font-family:var(--serif);font-size:2.3rem;line-height:1;color:var(--ink);font-variant-numeric:tabular-nums}
+/* ---------- inputs */
+[data-baseweb="input"], [data-baseweb="select"] > div, [data-baseweb="textarea"], [data-baseweb="base-input"]{border-radius:var(--r)!important}
+[data-testid="stMain"] [data-baseweb="input"], [data-testid="stMain"] [data-baseweb="select"] > div{background:#fff;border-color:var(--line2)}
+[data-testid="stNumberInputStepDown"], [data-testid="stNumberInputStepUp"]{display:none}
+[data-testid="stWidgetLabel"] p{font-weight:600!important;color:var(--ink)!important;font-size:14px!important}
+[data-testid="stMain"] [data-baseweb="tag"]{background:var(--ugr-soft)!important;border-radius:4px!important}
+[data-testid="stMain"] [data-baseweb="tag"] span{color:var(--ugr-dark)!important;font-weight:600}
+[data-testid="stMain"] [data-baseweb="tag"] svg{color:var(--ugr-dark)!important}
+[data-testid="stFileUploaderDropzone"]{background:#fff;border:1.5px dashed var(--line2);border-radius:var(--r)}
+[data-testid="stMain"] [data-testid="stRadio"] label p{font-weight:600;color:var(--ink)}
+
+/* ---------- drop-downs: a rule and a title, not a box */
+[data-testid="stMain"] [data-testid="stExpander"]{background:transparent;border:0}
+[data-testid="stMain"] [data-testid="stExpander"] details{border:0;border-top:1px solid var(--line);border-radius:0;background:transparent}
+[data-testid="stMain"] [data-testid="stExpander"] summary{padding:.75rem 0;border-radius:0}
+[data-testid="stMain"] [data-testid="stExpander"] summary p{font-weight:600;color:var(--ink);font-size:14.5px}
+[data-testid="stMain"] [data-testid="stExpander"] summary:hover p{color:var(--ugr)}
+[data-testid="stMain"] [data-testid="stExpander"] summary [data-testid="stIconMaterial"]{color:var(--ugr)}
+[data-testid="stMain"] [data-testid="stExpanderDetails"]{padding:.1rem 0 1.1rem 0}
+
+/* ---------- messages: white with a coloured edge */
+[data-testid="stAlertContainer"]{background:#fff!important;border:1px solid var(--line);border-left:3px solid var(--muted);
+  border-radius:var(--r);color:var(--ink)!important}
+[data-testid="stAlertContainer"] p{color:var(--ink)!important}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentWarning"]){border-left-color:#D9A300}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentError"]){border-left-color:var(--ugr)}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentSuccess"]){border-left-color:#2E8B57}
+[data-testid="stAlertContainer"]:has([data-testid="stAlertContentInfo"]){border-left-color:#2C7BB6}
+
+/* ---------- figures: a ruled strip, not cards */
+.ft-kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin:.5rem 0 .9rem;
+  border-top:1px solid var(--rule);border-bottom:1px solid var(--line)}
+.ft-kpi{padding:14px 18px 13px;border-left:1px solid var(--line)}
+.ft-kpi:first-child{border-left:0;padding-left:0}
+.ft-kpi .v{font-family:var(--serif);font-size:2.15rem;line-height:1;color:var(--ink)}
 .ft-kpi.red .v{color:var(--ugr)}
-.ft-kpi .l{font-size:13px;color:var(--ink);margin-top:.45rem}
-.ft-kpi .s{font-size:12px;color:var(--muted)}
-[data-testid="stVerticalBlockBorderWrapper"]:has(> div > [data-testid="stVerticalBlock"]) {border-radius:16px}
-[data-testid="stTable"] table{background:#fff;border-radius:12px;overflow:hidden;box-shadow:var(--shadow);border:0}
-[data-testid="stTable"] th{color:var(--muted);font-weight:600;font-size:12.5px;background:#fff}
-[data-testid="stTable"] td, [data-testid="stTable"] th{border-color:#EFECEA}
-iframe[title*="st_folium"], [data-testid="stCustomComponentV1"]{border-radius:16px;box-shadow:var(--shadow)}
-[data-testid="stExpander"]{background:#fff;border-radius:12px;border:1px solid var(--line)}
-.ft-soon{border-left:4px solid var(--ugr);background:#fff;padding:.75rem 1rem;border-radius:10px;margin:.7rem 0;box-shadow:var(--shadow)}
-.ft-legend span{display:inline-block;width:.9em;height:.9em;border-radius:3px;margin:0 .3em 0 .8em;vertical-align:-1px}
+.ft-kpi .l{font-size:13.5px;color:var(--ink);margin-top:.45rem;font-weight:600}
+.ft-kpi .s{font-size:12.5px;color:var(--muted);margin-top:1px}
 
-/* credits */
-.ft-credits{margin-top:3rem;padding-top:1.4rem;border-top:1px solid var(--line);display:grid;
-  grid-template-columns:150px minmax(0,1fr);gap:1.6rem;font-size:12.5px;color:var(--muted)}
-.ft-credits .logo img{width:120px}
+/* ---------- tables, maps, charts */
+[data-testid="stTable"] table{background:transparent;border:0;box-shadow:none;border-collapse:collapse}
+[data-testid="stTable"] th{color:var(--muted);font-weight:600;font-size:12.5px;background:transparent;border:0;border-bottom:1px solid var(--rule)}
+[data-testid="stTable"] td{border:0;border-bottom:1px solid var(--line);background:transparent}
+iframe[title*="st_folium"], [data-testid="stCustomComponentV1"]{border-radius:8px;border:1px solid var(--line)}
+[data-testid="stDataFrame"]{border-radius:var(--r)}
+.ft-soon{border-left:3px solid var(--ugr);background:#fff;padding:.75rem 1rem;border-radius:var(--r);margin:.7rem 0}
+
+/* ---------- sidebar with the six steps numbered (colours: LOOKS) */
+[data-testid="stSidebar"]{background:var(--side);border-right:1px solid var(--side-edge)}
+[data-testid="stSidebar"] [data-testid="stSidebarContent"]{padding-top:.2rem}
+[data-testid="stSidebar"] [data-testid="stSidebarHeader"]{height:1.2rem;min-height:0;padding:0}
+[data-testid="stSidebar"] [data-testid="stMarkdownContainer"] p, [data-testid="stSidebar"] li{color:var(--side-text)}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p{color:var(--side-muted)!important;font-size:12px!important}
+[data-testid="stSidebar"] a{color:var(--side-link)!important;text-decoration:none}
+.ft-brand{margin:.2rem 0 .9rem;padding:0 .2rem}
+.ft-app .t{font:600 19px var(--serif);color:var(--side-strong);line-height:1.15}
+.ft-app .s{font-size:12px;color:var(--side-muted);margin-top:3px;letter-spacing:.01em}
+.st-key-stepper{counter-reset:step}
+.st-key-stepper [data-testid="stVerticalBlock"]{gap:.1rem}
+.st-key-stepper .stButton{counter-increment:step}
+[data-testid="stSidebar"] .st-key-stepper button[data-testid^="stBaseButton"]{justify-content:flex-start;border:0;background:transparent;
+  color:var(--side-text);padding:.5rem .55rem;border-radius:var(--r);min-height:0;box-shadow:none;width:100%}
+.st-key-stepper button p{font-size:14.5px;color:var(--side-text)}
+.st-key-stepper button > div, .st-key-stepper button > div > span{justify-content:flex-start;text-align:left;width:auto}
+.st-key-stepper button::before{content:counter(step);display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:22px;height:22px;border-radius:50%;border:1.5px solid var(--step-ring);color:var(--side-muted);font:600 11.5px var(--sans);margin-right:11px}
+.st-key-stepper button:has([data-testid="stIconMaterial"])::before{display:none}
+.st-key-stepper button [data-testid="stIconMaterial"]{display:inline-flex;align-items:center;justify-content:center;flex:none;
+  width:22px;height:22px;border-radius:50%;background:var(--tick-bg);color:var(--tick-fg);font-size:14px;margin-right:3px}
+[data-testid="stSidebar"] .st-key-stepper button[data-testid^="stBaseButton"]:hover{background:var(--side-hover)}
+[data-testid="stSidebar"] .st-key-stepper button[kind="primary"]{background:var(--side-on-bg);box-shadow:inset 3px 0 0 var(--ugr)}
+.st-key-stepper button[kind="primary"] p{color:var(--side-on-text);font-weight:600}
+.st-key-stepper button[kind="primary"]::before{background:var(--step-on-bg);border-color:var(--ugr);color:var(--step-on-fg)}
+.ft-firebox{padding:.75rem .85rem;border-radius:var(--r);background:var(--side-card);font-size:12.5px;color:var(--side-muted);line-height:1.5}
+.ft-firebox b{color:var(--side-strong);letter-spacing:.03em;font-weight:600}
+[data-testid="stSidebar"] [data-testid="stExpander"]{background:transparent;border:0}
+[data-testid="stSidebar"] [data-testid="stExpander"] details{border:0;border-top:1px solid var(--side-line);border-radius:0;background:transparent}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary{padding:.6rem .2rem}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary p{color:var(--side-text);font-size:14px}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary:hover p{color:var(--side-strong)}
+[data-testid="stSidebar"] [data-testid="stExpander"] summary [data-testid="stIconMaterial"]{color:var(--side-muted)}
+[data-testid="stSidebar"] [data-testid^="stBaseButton-secondary"]{background:transparent;border:1px solid var(--side-btn);color:var(--side-text);border-radius:var(--r)}
+[data-testid="stSidebar"] [data-testid^="stBaseButton-secondary"]:hover{border-color:var(--side-strong);color:var(--side-strong)}
+[data-testid="stSidebar"] [data-testid="stTooltipIcon"]{color:var(--side-muted)}
+
+/* ---------- credits */
+.ft-credits{margin-top:3rem;padding-top:1.4rem;border-top:1px solid var(--line);font-size:12.5px;color:var(--muted)}
 .ft-credits h5{font:700 11px var(--sans);letter-spacing:.14em;text-transform:uppercase;color:var(--ink);margin:0 0 .5rem}
 .ft-credits .p{margin:0 0 .9rem;line-height:1.5}
 .ft-credits .p b{color:var(--ink);font-family:var(--serif);font-size:15px;font-weight:600}
-.ft-credits .funders img{height:44px;margin-top:.2rem}
-@media (max-width:900px){.ft-credits{grid-template-columns:1fr}
-  [data-testid="stMainBlockContainer"], .block-container{padding:1.4rem 1rem 2rem}}
+.ft-logos{display:flex;flex-wrap:wrap;align-items:center;gap:18px 34px;margin-top:1.2rem;padding:16px 0;
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.ft-logos img{height:52px;width:auto}
+.ft-logos img.ugr{height:64px}
+.ft-logos img.iista{height:46px}
+.ft-logos img.funders{height:42px}
+@media (max-width:900px){[data-testid="stMainBlockContainer"], .block-container{padding:1.4rem 1rem 2rem}}
 </style>
 """
 
@@ -154,19 +254,19 @@ def _data_uri(name: str) -> str:
     f = ASSETS / name
     if not f.exists():
         return ''
-    return 'data:image/png;base64,' + base64.b64encode(f.read_bytes()).decode()
+    mime = 'image/svg+xml' if f.suffix == '.svg' else 'image/png'
+    return f'data:{mime};base64,' + base64.b64encode(f.read_bytes()).decode()
 
 
 def apply_style():
     f = font_set()
+    look = LOOKS.get(st.session_state.get('look', LOOK), LOOKS[LOOK])
     st.markdown(CSS.replace('__GOOGLE__', f['google']).replace('__SANS__', f['sans'])
-                .replace('__SERIF__', f['serif']), unsafe_allow_html=True)
+                .replace('__SERIF__', f['serif']).replace('__LOOK__', look['css']), unsafe_allow_html=True)
 
 
 def sidebar_brand(version: str, protocol: str):
-    logo = _data_uri('logo_ugr.png')
-    img = f'<img src="{logo}" alt="Universidad de Granada">' if logo else ''
-    st.markdown(f'<div class="ft-brand">{img}<div class="ft-app"><div class="t">MonitorEO4Restoration</div>'
+    st.markdown('<div class="ft-brand"><div class="ft-app"><div class="t">MonitorEO4Restoration</div>'
                 f'<div class="s">Paired post-fire plots · FIRETRAN network</div></div></div>',
                 unsafe_allow_html=True)
 
@@ -197,17 +297,25 @@ def error(message: str, exc: BaseException | None = None):
             st.code(f'{type(exc).__name__}: {exc}', language=None)
 
 
+# logos at the foot of every page: (file, alternative text, class)
+LOGOS = [
+    ('logo_ugr.png', 'Universidad de Granada', 'ugr'),
+    ('logo_iista.svg', 'IISTA, Instituto Interuniversitario de Investigación del Sistema Tierra en Andalucía', 'iista'),
+    ('logo_obsnev.png', 'Observatorio de Cambio Global de Sierra Nevada', 'obsnev'),
+    ('logo_miciu_ue_aei.png', 'MICIU, European Union and AEI', 'funders'),
+]
+
+
 def credits():
     from . import links
-    logo = _data_uri('logo_ugr.png')
-    funders = _data_uri('logo_miciu_ue_aei.png')
     projects = ''.join(
         f'<p class="p"><b>{html.escape(p["name"])}</b> — {html.escape(p["title"])}.<br>'
         f'{html.escape(p["funding"])}. {html.escape(p["people"])}.</p>' for p in PROJECTS)
+    logos = ''.join(f'<img class="{c}" src="{_data_uri(f)}" alt="{html.escape(alt)}" title="{html.escape(alt)}">'
+                    for f, alt, c in LOGOS if _data_uri(f))
     st.markdown(
-        f'<div class="ft-credits"><div class="logo">{f"<img src={chr(34)}{logo}{chr(34)} alt=UGR>" if logo else ""}'
-        f'</div><div><h5>Developed at the University of Granada (UGR) within</h5>{projects}'
-        f'<div class="funders">{f"<img src={chr(34)}{funders}{chr(34)} alt={chr(34)}MICIU, EU and AEI{chr(34)}>" if funders else ""}'
-        f'</div><p class="p" style="margin-top:.9rem">MonitorEO4Restoration {html.escape(links.version_text())} · '
+        f'<div class="ft-credits"><h5>Developed at the University of Granada (UGR) within</h5>{projects}'
+        f'<div class="ft-logos">{logos}</div>'
+        f'<p class="p" style="margin-top:1rem">MonitorEO4Restoration {html.escape(links.version_text())} · '
         f'<a href="{links.REPO_URL}">GitHub</a> · <a href="{links.WIKI_URL}">Manual</a> · GPL-3.0</p>'
-        f'</div></div>', unsafe_allow_html=True)
+        f'</div>', unsafe_allow_html=True)

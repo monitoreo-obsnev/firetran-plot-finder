@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.2 · 29 November 2026
+
+- New look, less like a generic web app: light sidebar with the six steps numbered (✓ when done),
+  flat buttons, no Streamlit toolbar, softer help icons, key figures as a ruled strip.
+- Steps with a lot of information are shorter: one line on top, and the method, protocol, tables
+  and details in drop-downs.
+- Logos at the foot of every page: University of Granada, IISTA, Observatorio de Cambio Global de
+  Sierra Nevada, and MICIU / European Union / AEI. No logo at the top of the sidebar.
+- The sidebar only has the steps and the fire card; the button to open the output folder is in
+  step 6 (Export).
+
 ## 0.2.1 · 29 November 2026
 
 - New typeface: Source Sans 3 and Source Serif 4, with clearer numbers in tables.

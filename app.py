@@ -32,7 +32,8 @@ from firetran import storage                           # noqa: E402
 from firetran import topo                              # noqa: E402
 from firetran import ui                                # noqa: E402
 
-st.set_page_config(page_title='MonitorEO4Restoration', page_icon='🔥', layout='wide')
+st.set_page_config(page_title='MonitorEO4Restoration', page_icon='🔥', layout='wide',
+                   initial_sidebar_state='expanded')
 
 STEPS = [
     ('fire', '1 · Fire'),
@@ -262,6 +263,8 @@ HELP = {
 
 if st.query_params.get('font') in ui.FONT_SETS:     # ?font=source|inter|plex|ugr to try a typeface
     st.session_state.font = st.query_params['font']
+if st.query_params.get('look') in ui.LOOKS:          # ?look=light|dark to try the other look
+    st.session_state.look = st.query_params['look']
 ui.apply_style()
 
 
@@ -427,25 +430,22 @@ def severity_step(pr: P.Project):
     st.markdown('#### Hectares per class')
     st.caption('Inside the fire perimeter.')
     severity_chart(summary)
+    severity_map(summary, arrays, pr.perimeter_file)
     rows = ['High', 'Moderate', 'Low', 'Unburned', 'Not evaluated']
-    with st.expander('Table, inside and outside the perimeter'):
+    with st.expander('Details: table, images and offset', icon=':material/table:'):
         st.table({
             'Class': rows,
             'Inside the perimeter (ha)': [f"{summary['inside_ha'][r]:,.0f}" for r in rows],
             f'Outside, up to {P.STUDY_BUFFER_M / 1000:g} km (ha)':
                 [f"{summary['outside_ha'][r]:,.0f}" for r in rows],
         })
-    if evaluated:
-        st.caption(f"High severity: {summary['inside_ha']['High'] / evaluated:.0%} of the "
-                   f"evaluated area inside the perimeter "
-                   f"({evaluated:,.0f} of {summary['perimeter_ha']:,.0f} ha).",
+        st.caption('Not evaluated: pixels with little vegetation before the fire.',
                    help=HELP['not_evaluated'])
-    st.caption(f"Images: {len(imgs['pre'])} before the fire ({imgs['pre'][0]} → "
-               f"{imgs['pre'][-1]}), {len(imgs['post'])} after ({imgs['post'][0]} → "
-               f"{imgs['post'][-1]}).", help=HELP['composite'])
-    st.caption(f"dNBR offset subtracted: {summary['dnbr_offset']:+.3f}.",
-               help=HELP['offset'])
-    severity_map(summary, arrays, pr.perimeter_file)
+        st.caption(f"Images: {len(imgs['pre'])} before the fire ({imgs['pre'][0]} → "
+                   f"{imgs['pre'][-1]}), {len(imgs['post'])} after ({imgs['post'][0]} → "
+                   f"{imgs['post'][-1]}).", help=HELP['composite'])
+        st.caption(f"dNBR offset subtracted: {summary['dnbr_offset']:+.3f}.",
+                   help=HELP['offset'])
 
 
 def overlay_map(layers, perimeter_file: str | None, legend_sections, note: str = '', height: int = 520):
@@ -573,19 +573,6 @@ def mask_step(pr: P.Project):
         (f"{s['unburned_outside_in_mask_ha']:,.0f}", 'ha unburned in the mask, outside',
          f"of {s['unburned_outside_ha']:,.0f} ha unburned"),
     ])
-    st.table({
-        '': ['Vegetation to study (mask)', 'High severity', 'Unburned'],
-        'Inside the perimeter (ha)': [
-            f"{s['mask_inside_ha']:,.0f} of {s['perimeter_ha']:,.0f}",
-            f"{s['high_in_mask_ha']:,.0f} of {s['high_ha']:,.0f} in the mask", '—'],
-        f'Outside, up to {P.STUDY_BUFFER_M / 1000:g} km (ha)': [
-            f"{s['mask_outside_ha']:,.0f}", '—',
-            f"{s['unburned_outside_in_mask_ha']:,.0f} of {s['unburned_outside_ha']:,.0f} "
-            'in the mask'],
-    })
-    st.caption('High severity in the mask is where burned plots can go; unburned in the '
-               'mask, outside the fire, is where control plots can go.',
-               help=HELP['candidates'])
     view = np.where(mask, 1, np.where(np.isfinite(codes), 2, 0)).astype('uint8')
     uri, bounds = sev.overlay_png(view, grid, colours=lc.MASK_COLOURS)
     suri, _ = sev.overlay_png(arrays['cls'], grid)
@@ -594,7 +581,20 @@ def mask_step(pr: P.Project):
                 [('Land-cover mask', [maps.swatch(maps.rgba(lc.MASK_COLOURS[1][:3] + (255,)), 'Vegetation to study'),
                                       maps.swatch(maps.rgba(lc.MASK_COLOURS[2][:3] + (160,)), 'Excluded')])],
                 note='Burn severity: switch it on in Layers.')
-
+    with st.expander('Table, inside and outside the perimeter', icon=':material/table:'):
+        st.table({
+            '': ['Vegetation to study (mask)', 'High severity', 'Unburned'],
+            'Inside the perimeter (ha)': [
+                f"{s['mask_inside_ha']:,.0f} of {s['perimeter_ha']:,.0f}",
+                f"{s['high_in_mask_ha']:,.0f} of {s['high_ha']:,.0f} in the mask", '—'],
+            f'Outside, up to {P.STUDY_BUFFER_M / 1000:g} km (ha)': [
+                f"{s['mask_outside_ha']:,.0f}", '—',
+                f"{s['unburned_outside_in_mask_ha']:,.0f} of {s['unburned_outside_ha']:,.0f} "
+                'in the mask'],
+        })
+        st.caption('High severity in the mask is where burned plots can go; unburned in the '
+                   'mask, outside the fire, is where control plots can go.',
+                   help=HELP['candidates'])
 
 def inside_filled(pr: P.Project, summary: dict, arrays: dict):
     """Inside the outer edge of the fire (islands included); computed from the perimeter
@@ -697,14 +697,6 @@ def hft_step(pr: P.Project):
             (f"{sum(r['control_ha'] for r in rows):,.1f}", 'ha for control plots',
              f'window unburned, {P.EDGE_MIN_DIST_M}–{P.PLOT_BUFFER_M} m outside'),
         ])
-        st.markdown('#### Where plots can go', help=HELP['hft_candidates'])
-        st.dataframe([{'HFT': r['HFT'], 'Area (ha)': round(r['area_ha']),
-                       'Inside the fire (ha)': round(r['inside_ha']),
-                       'Candidates for burned plots (ha)': round(r['burned_high_ha'], 1),
-                       'Candidates for control plots (ha)': round(r['control_ha'], 1)} for r in rows],
-                     hide_index=True, width='stretch')
-        st.caption('An HFT needs both high severity inside and unburned area outside to get '
-                   'pairs of plots.', help=HELP['hft_candidates'])
         colours = {}
         for k, c in info.get('colours', {}).items():
             c = c.lstrip('#')
@@ -716,6 +708,14 @@ def hft_step(pr: P.Project):
         overlay_map([('Burn severity (RBR)', suri, bounds, False), ('Habitat Functional Types', uri, bounds, True)],
                     pr.perimeter_file, [('Habitat Functional Types', hft_items)],
                     note='Burn severity: switch it on in Layers.')
+        with st.expander('Where plots can go, per HFT', icon=':material/table:'):
+            st.dataframe([{'HFT': r['HFT'], 'Area (ha)': round(r['area_ha']),
+                           'Inside the fire (ha)': round(r['inside_ha']),
+                           'Candidates for burned plots (ha)': round(r['burned_high_ha'], 1),
+                           'Candidates for control plots (ha)': round(r['control_ha'], 1)} for r in rows],
+                         hide_index=True, width='stretch')
+            st.caption('An HFT needs both high severity inside and unburned area outside to get '
+                       'pairs of plots.', help=HELP['hft_candidates'])
         heat = sorted((folder / 'hft').glob('heatmap_*.png'))
         if heat:
             with st.expander('Profile of each HFT (heat map of eHabitat+)'):
@@ -846,33 +846,33 @@ def plots_step(pr: P.Project):
         (f"{(dists[len(dists) // 2] / 1000 if dists else 0):.1f} km", 'median distance in a pair',
          f"median elevation difference {delev[len(delev) // 2] if delev else 0:.0f} m"),
     ])
-    none_ = [s for s in result['summary'] if s['pairs'] == 0]
-    few = [s for s in result['summary'] if 0 < s['pairs'] < pr.plots_per_hft]
-    if none_:
-        st.caption('HFTs without plots (they need candidates both inside and outside the fire): ' + '; '.join(
-            f"HFT {s['hft']} ({s['burned_candidates_ha']:.1f} ha for burned, "
-            f"{s['control_candidates_ha']:.1f} ha for control plots)" for s in none_) + '.',
-            help=HELP['pairs'])
-    if few:
-        st.caption('HFTs with fewer pairs than asked: ' + '; '.join(
-            f"HFT {s['hft']} ({s['pairs']})" for s in few) + '.', help=HELP['block'])
     plots_map(result, hinfo, hft, summary, pr.perimeter_file)
-    st.markdown('#### The plots', help=HELP['plot_code'])
-    st.dataframe([{
-        'Code': p['code'], 'Role': p['role'].capitalize() + (' (reserve)' if p['reserve'] else ''), 'HFT': p['hft'],
-        'Latitude': p['lat'], 'Longitude': p['lon'], f"X (EPSG:{p['epsg']})": p['x'],
-        f"Y (EPSG:{p['epsg']})": p['y'], 'RBR': p['rbr'], 'Elevation (m)': p['elevation_m'],
-        'Slope (°)': p['slope_deg'], 'Aspect (°)': p['aspect_deg'],
-        'To the fire edge (m)': p.get('dist_edge_m'), 'Pair distance (m)': p['pair_distance_m'],
-    } for p in plots_], hide_index=True, width='stretch', height=420)
-    with st.expander('Candidates and plots per HFT'):
+    with st.expander(f'Table of the plots ({len(plots_)})', icon=':material/table:'):
+        st.dataframe([{
+            'Code': p['code'], 'Role': p['role'].capitalize() + (' (reserve)' if p['reserve'] else ''),
+            'HFT': p['hft'], 'Latitude': p['lat'], 'Longitude': p['lon'], f"X (EPSG:{p['epsg']})": p['x'],
+            f"Y (EPSG:{p['epsg']})": p['y'], 'RBR': p['rbr'], 'Elevation (m)': p['elevation_m'],
+            'Slope (°)': p['slope_deg'], 'Aspect (°)': p['aspect_deg'],
+            'To the fire edge (m)': p.get('dist_edge_m'), 'Pair distance (m)': p['pair_distance_m'],
+        } for p in plots_], hide_index=True, width='stretch', height=420)
+        st.caption('The same table is exported as CSV in step 6.', help=HELP['plot_code'])
+    with st.expander('Candidates and plots per HFT', icon=':material/table:'):
         st.dataframe([{'HFT': s['hft'], 'Burned candidates (ha)': s['burned_candidates_ha'],
                        'Control candidates (ha)': s['control_candidates_ha'], 'Pairs': s['pairs'],
                        'Reserve pairs': s['reserves']} for s in result['summary']],
                      hide_index=True, width='stretch')
         st.caption('Candidates: plot pixels whose 3 × 3 window meets every rule of the protocol.',
                    help=HELP['block'])
-
+        none_ = [s for s in result['summary'] if s['pairs'] == 0]
+        few = [s for s in result['summary'] if 0 < s['pairs'] < pr.plots_per_hft]
+        if none_:
+            st.caption('HFTs without plots (they need candidates both inside and outside the fire): '
+                       + '; '.join(f"HFT {s['hft']} ({s['burned_candidates_ha']:.1f} ha for burned, "
+                                   f"{s['control_candidates_ha']:.1f} ha for control plots)" for s in none_)
+                       + '.', help=HELP['pairs'])
+        if few:
+            st.caption('HFTs with fewer pairs than asked: ' + '; '.join(
+                f"HFT {s['hft']} ({s['pairs']})" for s in few) + '.', help=HELP['block'])
 
 EXPORT_FILES = [
     ('zip', 'Everything (ZIP)', 'All the files below in one ZIP, to keep or send to the network.'),
@@ -883,6 +883,10 @@ EXPORT_FILES = [
     ('csv', 'Table (CSV)', 'Every plot with its coordinates and values.'),
     ('params', 'Parameters (YAML)', 'Everything needed to repeat the selection.'),
 ]
+
+
+EXPORT_HELP = {'pdf': 'sheets', 'gpx': 'gpx_kml', 'kml': 'gpx_kml', 'gpkg': 'gpkg_csv', 'csv': 'gpkg_csv',
+               'params': 'params'}
 
 
 def open_folder(path: Path):
@@ -942,14 +946,13 @@ def export_step(pr: P.Project):
         f = files[key]
         if not f.exists():
             continue
-        c1, c2 = st.columns([1, 2])
+        c1, c2 = st.columns([1.25, 2], vertical_alignment='center')
         c1.download_button(f'{title} · {f.stat().st_size / 1e6:.1f} MB' if f.stat().st_size > 1e6
                            else f'{title} · {f.stat().st_size / 1e3:.0f} KB', f.read_bytes(), file_name=f.name,
                            mime=mimes[key], key=f'dl_{key}', type='primary' if key == 'zip' else 'secondary',
-                           width='stretch')
+                           width='stretch', help=HELP[EXPORT_HELP[key]] if key in EXPORT_HELP else None)
         c2.caption(desc)
-    st.caption(f'The files are also in {out}')
-    if st.button('Open the folder', icon=':material/folder_open:'):
+    if st.button('Open the folder with the files', icon=':material/folder_open:', help=str(out)):
         open_folder(out)
 
 
@@ -963,12 +966,8 @@ with st.sidebar:
     with st.container(key='stepper'):
         for key, label in STEPS:
             name = label.split('·', 1)[1].strip()
-            if st.session_state.step == key:
-                icon = ':material/radio_button_checked:'
-            elif step_done(pr, key):
-                icon = ':material/check_circle:'
-            else:
-                icon = ':material/radio_button_unchecked:'
+            # the number of the step is drawn by the CSS; a finished step shows a tick instead
+            icon = ':material/check:' if step_done(pr, key) and st.session_state.step != key else None
             if st.button(name, key=f'nav_{key}', icon=icon, width='stretch',
                          type='primary' if st.session_state.step == key else 'secondary'):
                 go(key)
@@ -1105,22 +1104,24 @@ if step == 'fire':
 # ---------------------------------------------------------------- 2 severity
 elif step == 'severity':
     st.subheader('Burn severity (RBR)', help=HELP['rbr'])
-    st.markdown(
-        'Severity is measured with the **RBR** index (Relativized Burn Ratio), which '
-        'can be compared between fires with different pre-fire vegetation. It is based '
-        'on the change in **NBR** between the images before and after the fire.',
-        help=HELP['nbr'])
-    st.markdown('Severity classes (Botella-Martínez & Fernández-Manso 2017, calibrated '
-                'for Mediterranean ecosystems):', help=HELP['thresholds'])
-    st.table({
-        'Class': ['Unburned', 'Low', 'Moderate', 'High'],
-        'RBR': [f'< {P.RBR_UNBURNED_MAX}', f'{P.RBR_UNBURNED_MAX} – {P.RBR_LOW_MAX}',
-                f'{P.RBR_LOW_MAX} – {P.RBR_MODERATE_MAX}', f'≥ {P.RBR_MODERATE_MAX}'],
-        'Used for': ['Control plots (outside the fire)', '—', '—',
-                     'Burned plots (inside the fire)'],
-    })
-    st.caption(f'Pixels with pre-fire NBR < {P.NBR_PRE_MIN} (little vegetation before '
-               'the fire) are not evaluated.', help=HELP['nbr_pre'])
+    st.markdown('Burned plots go where severity is **high**; control plots, where it is **unburned**.')
+    with st.expander('How severity is measured and classified', icon=':material/info:'):
+        st.markdown(
+            'Severity is measured with the **RBR** index (Relativized Burn Ratio), which '
+            'can be compared between fires with different pre-fire vegetation. It is based '
+            'on the change in **NBR** between the images before and after the fire.',
+            help=HELP['nbr'])
+        st.markdown('Severity classes (Botella-Martínez & Fernández-Manso 2017, calibrated '
+                    'for Mediterranean ecosystems):', help=HELP['thresholds'])
+        st.table({
+            'Class': ['Unburned', 'Low', 'Moderate', 'High'],
+            'RBR': [f'< {P.RBR_UNBURNED_MAX}', f'{P.RBR_UNBURNED_MAX} – {P.RBR_LOW_MAX}',
+                    f'{P.RBR_LOW_MAX} – {P.RBR_MODERATE_MAX}', f'≥ {P.RBR_MODERATE_MAX}'],
+            'Used for': ['Control plots (outside the fire)', '—', '—',
+                         'Burned plots (inside the fire)'],
+        })
+        st.caption(f'Pixels with pre-fire NBR < {P.NBR_PRE_MIN} (little vegetation before '
+                   'the fire) are not evaluated.', help=HELP['nbr_pre'])
     severity_step(pr)
     next_button('severity', disabled=sev.load(storage.fire_dir(pr))[0] is None
                 if pr.fire_name else True)
@@ -1141,22 +1142,25 @@ elif step == 'mask':
 # ---------------------------------------------------------------- 4 HFT
 elif step == 'hft':
     st.subheader('Habitat Functional Types', help=HELP['hft'])
-    st.markdown('HFTs divide the area, burned and unburned, into types with similar '
-                'climate, topography and ecosystem functioning. They are calculated '
-                'with the **eHabitat+** method used in the Granada pilot. The settings '
-                'are the same at every site, but the HFTs themselves are specific to '
-                'your fire.', help=HELP['ehabitat'])
-    st.markdown('The 14 variables of the pilot, from the 4 years before the fire:',
-                help=HELP['hft_variables'])
-    st.markdown('- **Vegetation functioning** (Sentinel-2): EVI, NDWI and albedo — mean, '
-                'seasonal variation and day of the maximum\n'
-                '- **Climate**: air temperature (mean and seasonal variation, CHELSA) and annual '
-                'precipitation (CHELSA, refined with altitude)\n'
-                '- **Topography**: slope and topographic wetness index (TWI)')
-    _hinfo = hft_engine.results(storage.data_dir() / pr.code)[0] if pr.fire_name else None
-    _v = (_hinfo or {}).get('ehabpy_version')
-    st.caption(f'Engine: eHabitat+ {_v}' if _v else 'Engine: eHabitat+ (installed with the app)',
-               help=HELP['engine'])
+    st.markdown('Types of habitat with similar climate, topography and ecosystem functioning '
+                'before the fire. Each pair of plots shares one.', help=HELP['ehabitat'])
+    with st.expander('How they are calculated: eHabitat+ and the 14 variables', icon=':material/info:'):
+        st.markdown('HFTs divide the area, burned and unburned, into types with similar '
+                    'climate, topography and ecosystem functioning. They are calculated '
+                    'with the **eHabitat+** method used in the Granada pilot. The settings '
+                    'are the same at every site, but the HFTs themselves are specific to '
+                    'your fire.', help=HELP['ehabitat'])
+        st.markdown('The 14 variables of the pilot, from the 4 years before the fire:',
+                    help=HELP['hft_variables'])
+        st.markdown('- **Vegetation functioning** (Sentinel-2): EVI, NDWI and albedo — mean, '
+                    'seasonal variation and day of the maximum\n'
+                    '- **Climate**: air temperature (mean and seasonal variation, CHELSA) and annual '
+                    'precipitation (CHELSA, refined with altitude)\n'
+                    '- **Topography**: slope and topographic wetness index (TWI)')
+        _hinfo = hft_engine.results(storage.data_dir() / pr.code)[0] if pr.fire_name else None
+        _v = (_hinfo or {}).get('ehabpy_version')
+        st.caption(f'Engine: eHabitat+ {_v}' if _v else 'Engine: eHabitat+ (installed with the app)',
+                   help=HELP['engine'])
     hft_step(pr)
     next_button('hft', disabled=hft_engine.results(storage.fire_dir(pr))[0] is None
                 if pr.fire_name else True)
@@ -1165,27 +1169,31 @@ elif step == 'hft':
 # ---------------------------------------------------------------- 5 plots
 elif step == 'plots':
     st.subheader('Plots')
-    st.markdown(f'Each plot is **one Sentinel-2 pixel ({P.PIXEL_SIZE_M} × '
-                f'{P.PIXEL_SIZE_M} m)**.', help=HELP['plot_pixel'])
-    st.markdown('Its centre is the centre of a pixel of the Sentinel-2 grid.',
-                help=HELP['s2_grid'])
-    st.markdown('**All plots**', help=HELP['block'])
-    st.markdown(f'- In the burned area or in the **{P.PLOT_BUFFER_M} m** around it\n'
-                f'- **Same pre-fire HFT**: at least {P.HFT_MIN_SAME} of the 9 pixels of the '
-                f'{P.BLOCK_PIXELS} × {P.BLOCK_PIXELS} window in the HFT of the plot\n'
-                '- With the land-cover **mask** applied\n'
-                f'- More than **{P.EDGE_MIN_DIST_M} m** from the perimeter (no edges)')
-    b1, b2 = st.columns(2)
-    b1.markdown('**Burned plots**', help=HELP['zone'])
-    b1.markdown(f'- The whole window **burned** (RBR ≥ {P.RBR_UNBURNED_MAX})\n'
-                f'- **High severity** (RBR ≥ {P.RBR_MODERATE_MAX})')
-    b2.markdown('**Control plots**', help=HELP['zone'])
-    b2.markdown(f'- The whole window **unburned** (RBR < {P.RBR_UNBURNED_MAX})\n'
-                f'- **Outside** the perimeter, in the {P.PLOT_BUFFER_M} m buffer (unburned '
-                'islands inside the fire do not count as outside)')
-    st.markdown('**Selection**: only HFTs with candidates both inside and outside the fire, '
-                'with as many burned as control plots in each HFT (pairs with similar '
-                'topography).', help=HELP['pairing'])
+    st.markdown(f'Pairs of plots of **one Sentinel-2 pixel ({P.PIXEL_SIZE_M} × {P.PIXEL_SIZE_M} m)**: '
+                'one burned at high severity and one unburned control, in the same HFT.',
+                help=HELP['plot_pixel'])
+    with st.expander('The FIRETRAN plot protocol', icon=':material/rule:'):
+        st.markdown('**All plots**', help=HELP['block'])
+        st.markdown(f'- In the burned area or in the **{P.PLOT_BUFFER_M} m** around it\n'
+                    f'- **Same pre-fire HFT**: at least {P.HFT_MIN_SAME} of the 9 pixels of the '
+                    f'{P.BLOCK_PIXELS} × {P.BLOCK_PIXELS} window in the HFT of the plot\n'
+                    '- With the land-cover **mask** applied\n'
+                    f'- More than **{P.EDGE_MIN_DIST_M} m** from the perimeter (no edges)')
+        b1, b2 = st.columns(2)
+        b1.markdown('**Burned plots**', help=HELP['zone'])
+        b1.markdown(f'- The whole window **burned** (RBR ≥ {P.RBR_UNBURNED_MAX})\n'
+                    f'- **High severity** (RBR ≥ {P.RBR_MODERATE_MAX})')
+        b2.markdown('**Control plots**', help=HELP['zone'])
+        b2.markdown(f'- The whole window **unburned** (RBR < {P.RBR_UNBURNED_MAX})\n'
+                    f'- **Outside** the perimeter, in the {P.PLOT_BUFFER_M} m buffer (unburned '
+                    'islands inside the fire do not count as outside)')
+        st.markdown('**Selection**: only HFTs with candidates both inside and outside the fire, '
+                    'with as many burned as control plots in each HFT (pairs with similar '
+                    'topography).', help=HELP['pairing'])
+        st.caption('The centre of each plot is the centre of a pixel of the Sentinel-2 grid.',
+                   help=HELP['s2_grid'])
+        st.caption(f'Plot codes look like {P.plot_code(pr.code, 3, True, 1)} and '
+                   f'{P.plot_code(pr.code, 3, False, 1)}.', help=HELP['plot_code'])
     c1, c2, c3 = st.columns(3)
     pr.plots_per_hft = int(c1.number_input('Pairs per HFT', 1, 20, pr.plots_per_hft,
                                            help=HELP['pairs']))
@@ -1202,9 +1210,6 @@ elif step == 'plots':
         pr.use_max_slope = c4.checkbox('Maximum slope', pr.use_max_slope, help=HELP['slope'])
         pr.max_slope_deg = int(c5.slider('Maximum slope (°)', 10, 60, pr.max_slope_deg,
                                          disabled=not pr.use_max_slope, label_visibility='collapsed'))
-    fire = pr.code
-    st.caption(f'Plot codes look like {P.plot_code(fire, 3, True, 1)} and '
-               f'{P.plot_code(fire, 3, False, 1)}.', help=HELP['plot_code'])
     plots_step(pr)
     next_button('plots', disabled=plotsmod.load(storage.fire_dir(pr)) is None
                 if pr.fire_name else True)
@@ -1213,13 +1218,8 @@ elif step == 'plots':
 # ---------------------------------------------------------------- 6 export
 elif step == 'export':
     st.subheader('Export')
-    st.markdown('Files for fieldwork and for the network:')
-    st.markdown('- **GPX** and **KML**, for GPS units and phones', help=HELP['gpx_kml'])
-    st.markdown('- **GeoPackage** and **CSV**, with all plots and their attributes',
-                help=HELP['gpkg_csv'])
-    st.markdown('- **PDF field sheets**, one per plot', help=HELP['sheets'])
-    st.markdown('- **Parameters file**, so the results can be reproduced',
-                help=HELP['params'])
+    st.markdown('Files for fieldwork (GPS, Google Earth, field sheets) and for the network '
+                '(GIS layers, table, parameters). Point at a file to see what it is for.')
     export_step(pr)
 
 

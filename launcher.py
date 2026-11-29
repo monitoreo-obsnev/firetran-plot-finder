@@ -171,6 +171,20 @@ def run_streamlit(app_path: Path, port: int):
         'theme_backgroundColor': '#F7F5F3',
         'theme_secondaryBackgroundColor': '#FFFFFF',
         'theme_textColor': '#231F20',
+        'theme_borderColor': '#DDD7D3',
+        'theme_showWidgetBorder': True,
+        'theme_baseRadius': '0.375rem',
+        'theme_buttonRadius': '0.375rem',
+        'theme_linkColor': '#CB2A31',
+        'theme_showSidebarBorder': False,
+        'theme_dataframeHeaderBackgroundColor': '#F7F5F3',
+        'theme_dataframeBorderColor': '#E4DFDC',
+        # light sidebar with the six steps (same as .streamlit/config.toml and ui.LOOKS['light'])
+        'theme_sidebar_backgroundColor': '#FFFFFF',
+        'theme_sidebar_secondaryBackgroundColor': '#F7F5F3',
+        'theme_sidebar_textColor': '#231F20',
+        'theme_sidebar_borderColor': '#E4DFDC',
+        'theme_sidebar_primaryColor': '#CB2A31',
     }
     from streamlit import config as st_config
     from streamlit.web import bootstrap
