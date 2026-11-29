@@ -48,7 +48,19 @@ Each fire is kept in `~/FIRETRAN/<fire code>/`.
   needs GDAL, GRASS GIS and R (the eHabitat+ environment): in WSL (Ubuntu) on Windows,
   directly on macOS and Linux. With the pilot's own variables and SIOSE mask it gives
   the pilot's 11 HFTs at the suggested p25 cut (threshold 0.5).
-- Steps 5–6 (plots, export): interface only; the calculations are next.
+- Step 5 (plots): done, with the FIRETRAN plot protocol (`firetran/protocol.py`):
+  all plots in the burned area or its 500 m buffer, at least 8 of the 9 pixels of the
+  3×3 window in the pre-fire HFT of the plot and in the mask, more than 20 m from the
+  perimeter; burned plots with the whole window burned and the plot at high severity;
+  controls with the whole window unburned, outside the perimeter (unburned islands are
+  not outside), in the buffer; only HFTs with candidates inside and outside, as many
+  burned as control plots per HFT. Burned plots are drawn with a seed fixed by the fire
+  code (reproducible) keeping a minimum distance, and each gets the control of the same
+  HFT most similar in elevation, slope and aspect (Copernicus DEM GLO-30 2024). Maximum
+  slope and previous fires (MODIS MCD64A1) are optional filters, off by default. Saved
+  as `plots.json` and `plots.csv`. Los Guájares: 30 pairs + 20 reserve pairs in 10 of
+  the 11 HFTs.
+- Step 6 (export): interface only; next.
 
 ## Design and credits
 

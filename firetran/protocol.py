@@ -41,11 +41,24 @@ OFFSET_RING_M = (200, 1000)
 # the unburned part of the HFTs).
 STUDY_BUFFER_M = 2000
 
-# Plots: one Sentinel-2 pixel, centred on the native S2 grid, inside a homogeneous
-# 3 x 3 block (same HFT, same severity class, not masked).
+# Plots (FIRETRAN plot protocol, 29-11-2026). A plot is one Sentinel-2 pixel, centred
+# on the native S2 grid, with its 3 x 3 window. ALL PLOTS:
+#   1. in the burned area or in the buffer of PLOT_BUFFER_M around it;
+#   2. same pre-fire HFT: at least HFT_MIN_SAME of the 9 pixels of the window in the
+#      HFT of the plot (the centre pixel included);
+#   3. with the land-cover mask applied (those pixels inside the mask);
+#   4. more than EDGE_MIN_DIST_M from the perimeter (no edges).
+# BURNED PLOTS: the whole window burned (RBR >= RBR_UNBURNED_MAX) and high severity
+#   (the plot pixel RBR >= RBR_MODERATE_MAX).
+# CONTROL PLOTS: the whole window unburned (RBR < RBR_UNBURNED_MAX), outside the
+#   perimeter, in the buffer; unburned islands inside the fire do not count as outside.
+# SELECTION: only HFTs with candidates both inside and outside the fire, with the same
+#   number of burned and control plots per HFT.
 PIXEL_SIZE_M = 10
 BLOCK_PIXELS = 3
-CONTROL_MIN_DIST_FROM_PERIMETER_M = 200
+HFT_MIN_SAME = 8
+EDGE_MIN_DIST_M = 20
+PLOT_BUFFER_M = 500
 
 # Pre- and post-fire image windows (days relative to the fire start / end).
 PRE_WINDOW_DAYS = (-60, -1)
@@ -126,7 +139,9 @@ class Project:
     plots_per_hft: int = 3        # pairs (IN + OUT) per HFT
     reserves_per_hft: int = 2
     min_plot_distance_m: int = 100
-    exclude_reburns: bool = True
+    # optional extra filters, not in the protocol (off by default)
+    exclude_reburns: bool = False
+    use_max_slope: bool = False
     max_slope_deg: int = 35
     ee_project: str = ''          # empty: MonitorEO's shared Earth Engine account
     steps_done: list[str] = field(default_factory=list)

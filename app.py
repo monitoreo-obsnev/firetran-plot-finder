@@ -25,7 +25,9 @@ from firetran import gee                               # noqa: E402
 from firetran import geotiff                           # noqa: E402
 from firetran import landcover as lc                   # noqa: E402
 from firetran import severity as sev                   # noqa: E402
+from firetran import plots as plotsmod                 # noqa: E402
 from firetran import storage                           # noqa: E402
+from firetran import topo                              # noqa: E402
 from firetran import ui                                # noqa: E402
 
 st.set_page_config(page_title='FIRETRAN Plot Finder', page_icon='🔥', layout='wide')
@@ -140,9 +142,22 @@ HELP = {
         'HFT model itself takes a few minutes. The engine keeps running if you close the '
         'app; open it again to see the result.'),
     'hft_candidates': (
-        'For each HFT: hectares of high severity inside the mask, inside the fire (where '
-        'burned plots can go), and hectares unburned inside the mask, more than 200 m '
-        'outside the fire (where control plots can go). An HFT needs both to get pairs.'),
+        'For each HFT: hectares where a burned plot can go (the plot at high severity, its '
+        'whole 3 × 3 window burned, inside the fire and more than 20 m from its edge) and '
+        'where a control plot can go (the whole window unburned, outside the fire, 20-500 m '
+        'from it), with at least 8 of the 9 pixels of the window in that HFT and in the mask. '
+        'Only HFTs with both get plots.'),
+    'pairing': (
+        'Each burned plot gets, among the control candidates of the same HFT, the one most '
+        'similar in elevation, slope and aspect (aspect only on slopes of 5° or more), with '
+        'a small preference for the nearest ones (4 km count as much as one standard '
+        'deviation of elevation or slope). The burned plots are drawn at random with a seed '
+        'fixed by the fire code, so the same fire always gives the same plots.'),
+    'pair_distance': ('Distance between the burned plot and its control plot.'),
+    'topo_source': (
+        'Elevation, slope and aspect from the Copernicus DEM (GLO-30, 2024), the same DEM as '
+        'the slope and TWI of the HFTs; previous fires from the MODIS burned area product '
+        '(MCD64A1, 500 m, since November 2000), up to the month before the fire.'),
     'mask': (
         'A map of which pixels are the vegetation you want to study (for example, '
         'forest and shrubland). Plots are only placed inside it, so they do not fall '
@@ -168,9 +183,10 @@ HELP = {
         'grasslands. Leave out crops, urban areas, water and bare ground. The map and '
         'the hectares update as you change them.'),
     'candidates': (
-        'These areas are only an upper limit: plots also need a homogeneous 3 × 3 '
-        'block, the same HFT, a maximum slope and a minimum distance from the '
-        'perimeter (step 5).'),
+        'These areas are only an upper limit: plots also need a 3 × 3 window that is '
+        'entirely burned or entirely unburned, with at least 8 of its 9 pixels in the same '
+        'HFT, more than 20 m from the perimeter, and controls within 500 m of the fire '
+        '(steps 4 and 5).'),
     'hft': (
         'Habitat Functional Types (HFTs) are areas with similar climate, topography '
         'and ecosystem functioning (for example, how green the vegetation is through '
@@ -191,13 +207,25 @@ HELP = {
         'Sentinel-2 pixels follow a fixed grid. The plot centre is placed at the centre '
         'of a pixel, not at a random point, so the plot does not straddle two pixels.'),
     'block': (
-        'The plot pixel and its 8 neighbours (a 30 × 30 m block) must all have the same '
-        'HFT and severity class and be inside the mask. This avoids edges and makes the '
-        'plot robust to GPS errors of a few metres.'),
+        'The plot pixel and its 8 neighbours form a 30 × 30 m window. At least 8 of the 9 '
+        'pixels must be in the pre-fire HFT of the plot and inside the mask, so that the '
+        'plot is ecologically homogeneous before the fire. A burned plot needs the whole '
+        'window burned; a control plot, the whole window unburned. This avoids edges and '
+        'makes the plot robust to GPS errors of a few metres.'),
+    'zone': (
+        'Plots go in the burned area or in the 500 m around it. Burned plots inside the '
+        'fire, more than 20 m from the edge of the burned area (also the edges of unburned '
+        'islands). Control plots outside the fire, between 20 and 500 m from its outer '
+        'edge: the unburned islands inside the fire do not count as outside.'),
     'pairs': (
-        'Number of plot pairs per HFT. Each pair is one burned plot (inside the fire, '
-        'high severity) and one control plot (outside the fire, unburned) in the same '
-        'HFT and with similar slope, aspect and elevation.'),
+        'Number of plot pairs per HFT. Each pair is one burned plot (high severity) and '
+        'one control plot (unburned) in the same HFT, so every HFT has as many burned as '
+        'control plots. Only HFTs with candidates both inside and outside the fire get '
+        'plots.'),
+    'optional_filters': (
+        'These two filters are not part of the FIRETRAN protocol, so they are off by '
+        'default. Use them only if your team decides to, and say so when sharing the plots '
+        '(they are written in the parameters file).'),
     'reserves': (
         'Extra pairs per HFT, to be used if a plot cannot be reached or does not match '
         'in the field (for example, it has been cleared or is fenced off).'),
@@ -528,20 +556,27 @@ def mask_step(pr: P.Project):
                 pr.perimeter_file)
 
 
-def hft_candidates(hft, arrays, mask, res):
-    """Per HFT: ha of high severity in the mask inside the fire, and ha unburned in the
-    mask more than CONTROL_MIN_DIST m outside the perimeter."""
-    from scipy import ndimage
-    inside = arrays['inside']
-    dist_out = ndimage.distance_transform_edt(~inside) * res
+def inside_filled(pr: P.Project, summary: dict, arrays: dict):
+    """Inside the outer edge of the fire (islands included); computed from the perimeter
+    for severities saved before it was stored."""
+    if 'inside_filled' in arrays:
+        return arrays['inside_filled']
+    return sev.rasterize_inside(sev.read_perimeter(pr.perimeter_file), summary['grid'], filled=True)
+
+
+def hft_candidates(pr, hft, summary, arrays, mask):
+    """Per HFT: ha where burned and control plots can go (protocol rules, plots.py)."""
+    res = summary['grid']['res']
+    filled = inside_filled(pr, summary, arrays)
+    burned, control, h, _ = plotsmod.candidates(arrays['cls'], arrays['rbr'], arrays['inside'], filled,
+                                                mask, hft, res=res)
     ha = res * res / 1e4
-    burned = (arrays['cls'] == 4) & mask & inside
-    control = (arrays['cls'] == 1) & mask & ~inside & (dist_out > P.CONTROL_MIN_DIST_FROM_PERIMETER_M)
     rows = []
     for k in range(1, int(hft.max()) + 1):
-        h = hft == k
-        rows.append({'HFT': k, 'area_ha': (h.sum()) * ha, 'inside_ha': (h & inside).sum() * ha,
-                     'burned_high_ha': (h & burned).sum() * ha, 'control_ha': (h & control).sum() * ha})
+        hk = hft == k
+        rows.append({'HFT': k, 'area_ha': hk.sum() * ha, 'inside_ha': (hk & filled).sum() * ha,
+                     'burned_high_ha': (burned & (h == k)).sum() * ha,
+                     'control_ha': (control & (h == k)).sum() * ha})
     return rows
 
 
@@ -610,22 +645,21 @@ def hft_step(pr: P.Project):
         st.warning('The HFTs were calculated on another grid (the severity was recalculated '
                    'later). Run the HFT model again.')
     else:
-        rows = hft_candidates(hft, arrays, mask, summary['grid']['res'])
-        with_pairs = sum(1 for r in rows if r['burned_high_ha'] >= 1 and r['control_ha'] >= 1)
+        rows = hft_candidates(pr, hft, summary, arrays, mask)
+        with_pairs = sum(1 for r in rows if r['burned_high_ha'] > 0 and r['control_ha'] > 0)
         ui.kpis([
             (info['n_hft'], 'HFTs', f"threshold {info['threshold']} · cut {info['cut']} (suggested)"),
-            (with_pairs, 'HFTs with burned and control area', 'can get pairs of plots', True),
-            (f"{sum(r['burned_high_ha'] for r in rows):,.0f}", 'ha of high severity with an HFT',
-             'inside the fire, in the mask'),
-            (f"{sum(r['control_ha'] for r in rows):,.0f}", 'ha for control plots',
-             f'unburned, > {P.CONTROL_MIN_DIST_FROM_PERIMETER_M} m outside'),
+            (with_pairs, 'HFTs with burned and control candidates', 'they will get plots', True),
+            (f"{sum(r['burned_high_ha'] for r in rows):,.1f}", 'ha for burned plots',
+             'high severity, window burned, > 20 m from the edge'),
+            (f"{sum(r['control_ha'] for r in rows):,.1f}", 'ha for control plots',
+             f'window unburned, {P.EDGE_MIN_DIST_M}-{P.PLOT_BUFFER_M} m outside'),
         ])
-        st.markdown('#### Where plots can go', help=HELP['hft'])
+        st.markdown('#### Where plots can go', help=HELP['hft_candidates'])
         st.dataframe([{'HFT': r['HFT'], 'Area (ha)': round(r['area_ha']),
                        'Inside the fire (ha)': round(r['inside_ha']),
-                       'High severity, in the mask (ha)': round(r['burned_high_ha']),
-                       f'Unburned > {P.CONTROL_MIN_DIST_FROM_PERIMETER_M} m outside (ha)':
-                           round(r['control_ha'])} for r in rows],
+                       'Candidates for burned plots (ha)': round(r['burned_high_ha'], 1),
+                       'Candidates for control plots (ha)': round(r['control_ha'], 1)} for r in rows],
                      hide_index=True, width='stretch')
         st.caption('An HFT needs both high severity inside and unburned area outside to get '
                    'pairs of plots.', help=HELP['hft_candidates'])
@@ -654,6 +688,143 @@ def hft_step(pr: P.Project):
         if b.button('Variables and HFT model'):
             hft_engine.launch(folder, 'vars,hft')
             st.rerun()
+
+
+def plots_map(result, info, hft, summary, perimeter_file):
+    import folium
+    from streamlit_folium import st_folium
+    grid = summary['grid']
+    colours = {}
+    for k, c in info.get('colours', {}).items():
+        c = c.lstrip('#')
+        colours[int(k)] = (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), 120)
+    uri, bounds = sev.overlay_png(hft, grid, colours=colours)
+    centre = [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2]
+    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery')
+    folium.raster_layers.ImageOverlay(uri, bounds, name='HFTs', opacity=0.7, show=False).add_to(m)
+    if perimeter_file and Path(perimeter_file).exists():
+        import geopandas as gpd
+        folium.GeoJson(gpd.read_file(perimeter_file).to_crs(4326), name='Perimeter',
+                       style_function=lambda _: {'color': '#FFFFFF', 'weight': 2, 'fillOpacity': 0}).add_to(m)
+    pairs = folium.FeatureGroup(name='Pairs').add_to(m)
+    by_pair = {}
+    for p in result['plots']:
+        by_pair.setdefault(p['pair'], []).append(p)
+    for members in by_pair.values():
+        if len(members) == 2:
+            folium.PolyLine([[q['lat'], q['lon']] for q in members], color='#FFFFFF', weight=1.2,
+                            opacity=0.8, dash_array='4 4').add_to(pairs)
+    for p in result['plots']:
+        colour = ui.UGR_RED if p['role'] == 'burned' else '#1A9850'
+        tip = (f"<b>{p['code']}</b>{' (reserve)' if p['reserve'] else ''}<br>HFT {p['hft']} · "
+               f"{p['elevation_m']:.0f} m · {p['slope_deg']:.0f}° · aspect {p['aspect_deg']:.0f}°<br>"
+               f"{p['lat']:.6f}, {p['lon']:.6f}")
+        folium.CircleMarker([p['lat'], p['lon']], radius=6 if not p['reserve'] else 5, color='#FFFFFF',
+                            weight=1.5, fill=True, fill_color=colour,
+                            fill_opacity=0.35 if p['reserve'] else 1.0, tooltip=tip).add_to(pairs)
+    folium.LayerControl(collapsed=False).add_to(m)
+    m.fit_bounds(bounds)
+    st.markdown(f'<span class="ft-legend"><span style="background:{ui.UGR_RED}"></span>Burned plot'
+                '<span style="background:#1A9850"></span>Control plot'
+                '<span style="background:#1A9850;opacity:.35"></span>Reserve · dashed line: pair</span>',
+                unsafe_allow_html=True)
+    st_folium(m, height=560, width='stretch', returned_objects=[])
+
+
+def plots_step(pr: P.Project):
+    if not pr.fire_name:
+        st.warning('Enter the fire in step 1 first.')
+        return
+    folder = storage.fire_dir(pr)
+    summary, arrays = sev.load(folder)
+    minfo, mask = lc.load_mask(folder)
+    hinfo, hft = hft_engine.results(folder)
+    if summary is None or minfo is None or hinfo is None:
+        st.warning('Complete the burn severity (step 2), the mask (step 3) and the HFTs (step 4) first.')
+        return
+    if hft.shape != arrays['cls'].shape or mask.shape != arrays['cls'].shape:
+        st.warning('The mask or the HFTs are on another grid than the severity: create them again '
+                   '(steps 3 and 4).')
+        return
+    result = plotsmod.load(folder)
+    max_slope = pr.max_slope_deg if pr.use_max_slope else None
+    wanted = {'pairs_per_hft': pr.plots_per_hft, 'reserves_per_hft': pr.reserves_per_hft,
+              'min_distance_m': pr.min_plot_distance_m, 'max_slope_deg': max_slope,
+              'exclude_reburns': pr.exclude_reburns, 'hft_min_same': P.HFT_MIN_SAME,
+              'edge_min_dist_m': P.EDGE_MIN_DIST_M, 'buffer_m': P.PLOT_BUFFER_M}
+    changed = result is not None and any(result['params'].get(k) != v for k, v in wanted.items())
+    if changed:
+        st.warning('The options above have changed since the plots were placed. Place them again.')
+    label = 'Place the plots' if result is None else 'Place the plots again'
+    if st.button(label, type='primary' if result is None or changed else 'secondary',
+                 help=HELP['pairing']):
+        tinfo, t = topo.load(folder)
+        if tinfo is None or tinfo.get('grid') != summary['grid']:
+            if not earth_engine(pr):
+                return
+            bar = st.progress(0.0, 'Starting…')
+            try:
+                topo.compute(summary['grid'], pr.fire_start, folder,
+                             progress=lambda f, txt: bar.progress(min(f, 1.0), txt))
+            except Exception as exc:                     # noqa: BLE001
+                st.error(f'The topography could not be downloaded: {exc}')
+                return
+            tinfo, t = topo.load(folder)
+        with st.spinner('Placing the plots…'):
+            result = plotsmod.place(pr.code, summary['grid'], arrays['cls'], arrays['rbr'], arrays['inside'],
+                                    inside_filled(pr, summary, arrays), mask, hft, t,
+                                    pr.plots_per_hft, pr.reserves_per_hft, pr.min_plot_distance_m,
+                                    max_slope, pr.exclude_reburns)
+            plotsmod.save(folder, result)
+        storage.save(pr)
+        st.rerun()
+    if result is None:
+        st.caption('The first time it downloads the elevation, slope, aspect and previous fires '
+                   '(about a minute).', help=HELP['topo_source'])
+        return
+
+    plots_ = result['plots']
+    main = [p for p in plots_ if not p['reserve']]
+    burned = [p for p in main if p['role'] == 'burned']
+    pairs_ok = [s for s in result['summary'] if s['pairs'] > 0]
+    dists = sorted(p['pair_distance_m'] for p in burned)
+    by_code = {p['code']: p for p in plots_}
+    delev = sorted(abs(p['elevation_m'] - by_code[p['code'].replace('-IN-', '-OUT-')]['elevation_m'])
+                   for p in burned if p['code'].replace('-IN-', '-OUT-') in by_code)
+    ui.kpis([
+        (len(burned), 'pairs of plots', f"{2 * len(burned)} plots in the field", True),
+        (sum(s['reserves'] for s in result['summary']), 'reserve pairs', 'in case a plot cannot be used'),
+        (f"{len(pairs_ok)} of {len(result['summary'])}", 'HFTs with plots',
+         f"{sum(1 for s in pairs_ok if s['pairs'] >= pr.plots_per_hft)} with all {pr.plots_per_hft} pairs"),
+        (f"{(dists[len(dists) // 2] / 1000 if dists else 0):.1f} km", 'median distance in a pair',
+         f"median elevation difference {delev[len(delev) // 2] if delev else 0:.0f} m"),
+    ])
+    none_ = [s for s in result['summary'] if s['pairs'] == 0]
+    few = [s for s in result['summary'] if 0 < s['pairs'] < pr.plots_per_hft]
+    if none_:
+        st.caption('HFTs without plots (they need candidates both inside and outside the fire): ' + '; '.join(
+            f"HFT {s['hft']} ({s['burned_candidates_ha']:.1f} ha for burned, "
+            f"{s['control_candidates_ha']:.1f} ha for control plots)" for s in none_) + '.',
+            help=HELP['pairs'])
+    if few:
+        st.caption('HFTs with fewer pairs than asked: ' + '; '.join(
+            f"HFT {s['hft']} ({s['pairs']})" for s in few) + '.', help=HELP['block'])
+    plots_map(result, hinfo, hft, summary, pr.perimeter_file)
+    st.markdown('#### The plots', help=HELP['plot_code'])
+    st.dataframe([{
+        'Code': p['code'], 'Role': p['role'] + (' (reserve)' if p['reserve'] else ''), 'HFT': p['hft'],
+        'Latitude': p['lat'], 'Longitude': p['lon'], f"X (EPSG:{p['epsg']})": p['x'],
+        f"Y (EPSG:{p['epsg']})": p['y'], 'RBR': p['rbr'], 'Elevation (m)': p['elevation_m'],
+        'Slope (°)': p['slope_deg'], 'Aspect (°)': p['aspect_deg'],
+        'To the fire edge (m)': p.get('dist_edge_m'), 'Pair distance (m)': p['pair_distance_m'],
+    } for p in plots_], hide_index=True, width='stretch', height=420)
+    with st.expander('Candidates and plots per HFT'):
+        st.dataframe([{'HFT': s['hft'], 'Burned candidates (ha)': s['burned_candidates_ha'],
+                       'Control candidates (ha)': s['control_candidates_ha'], 'Pairs': s['pairs'],
+                       'Reserve pairs': s['reserves']} for s in result['summary']],
+                     hide_index=True, width='stretch')
+        st.caption('Candidates: plot pixels whose 3 × 3 window meets every rule of the protocol.',
+                   help=HELP['block'])
 
 
 # ---------------------------------------------------------------- sidebar
@@ -840,13 +1011,23 @@ elif step == 'plots':
                 f'{P.PIXEL_SIZE_M} m)**.', help=HELP['plot_pixel'])
     st.markdown('Its centre is the centre of a pixel of the Sentinel-2 grid.',
                 help=HELP['s2_grid'])
-    st.markdown(f'It lies in a homogeneous {P.BLOCK_PIXELS} × {P.BLOCK_PIXELS} block: '
-                'same HFT, same severity class, inside the mask.', help=HELP['block'])
-    st.markdown(f'Burned plots: RBR ≥ {P.RBR_MODERATE_MAX}. Control plots: RBR < '
-                f'{P.RBR_UNBURNED_MAX} and more than '
-                f'{P.CONTROL_MIN_DIST_FROM_PERIMETER_M} m outside the perimeter. Each '
-                'burned plot is paired with a control plot in the same HFT and with '
-                'similar topography.', help=HELP['pairs'])
+    st.markdown('**All plots**', help=HELP['block'])
+    st.markdown(f'- In the burned area or in the **{P.PLOT_BUFFER_M} m** around it\n'
+                f'- **Same pre-fire HFT**: at least {P.HFT_MIN_SAME} of the 9 pixels of the '
+                f'{P.BLOCK_PIXELS} × {P.BLOCK_PIXELS} window in the HFT of the plot\n'
+                '- With the land-cover **mask** applied\n'
+                f'- More than **{P.EDGE_MIN_DIST_M} m** from the perimeter (no edges)')
+    b1, b2 = st.columns(2)
+    b1.markdown('**Burned plots**', help=HELP['zone'])
+    b1.markdown(f'- The whole window **burned** (RBR ≥ {P.RBR_UNBURNED_MAX})\n'
+                f'- **High severity** (RBR ≥ {P.RBR_MODERATE_MAX})')
+    b2.markdown('**Control plots**', help=HELP['zone'])
+    b2.markdown(f'- The whole window **unburned** (RBR < {P.RBR_UNBURNED_MAX})\n'
+                f'- **Outside** the perimeter, in the {P.PLOT_BUFFER_M} m buffer (unburned '
+                'islands inside the fire do not count as outside)')
+    st.markdown('**Selection**: only HFTs with candidates both inside and outside the fire, '
+                'with as many burned as control plots in each HFT (pairs with similar '
+                'topography).', help=HELP['pairing'])
     c1, c2, c3 = st.columns(3)
     pr.plots_per_hft = int(c1.number_input('Pairs per HFT', 1, 20, pr.plots_per_hft,
                                            help=HELP['pairs']))
@@ -855,16 +1036,20 @@ elif step == 'plots':
     pr.min_plot_distance_m = int(c3.number_input('Minimum distance between plots (m)',
                                                  30, 2000, pr.min_plot_distance_m, step=10,
                                                  help=HELP['min_distance']))
-    c4, c5 = st.columns(2)
-    pr.exclude_reburns = c4.checkbox('Exclude areas burned in the previous 20 years',
-                                     pr.exclude_reburns, help=HELP['reburns'])
-    pr.max_slope_deg = int(c5.slider('Maximum slope (°)', 10, 60, pr.max_slope_deg,
-                                     help=HELP['slope']))
+    with st.expander('Optional filters (not in the protocol)'):
+        st.caption('Off by default.', help=HELP['optional_filters'])
+        pr.exclude_reburns = st.checkbox('Exclude areas burned in the previous 20 years',
+                                         pr.exclude_reburns, help=HELP['reburns'])
+        c4, c5 = st.columns([1, 2])
+        pr.use_max_slope = c4.checkbox('Maximum slope', pr.use_max_slope, help=HELP['slope'])
+        pr.max_slope_deg = int(c5.slider('Maximum slope (°)', 10, 60, pr.max_slope_deg,
+                                         disabled=not pr.use_max_slope, label_visibility='collapsed'))
     fire = pr.code
     st.caption(f'Plot codes look like {P.plot_code(fire, 3, True, 1)} and '
                f'{P.plot_code(fire, 3, False, 1)}.', help=HELP['plot_code'])
-    soon('The app will place the plots and show them on the map, with a table per HFT.')
-    next_button('plots')
+    plots_step(pr)
+    next_button('plots', disabled=plotsmod.load(storage.fire_dir(pr)) is None
+                if pr.fire_name else True)
 
 
 # ---------------------------------------------------------------- 6 export

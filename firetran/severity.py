@@ -8,7 +8,8 @@ corners on multiples of 10 m), covering the perimeter plus protocol.STUDY_BUFFER
 Arrays saved (float32, NaN = no data):
   nbr_pre, nbr_post, dnbr, rbr      (rbr already has the dNBR offset subtracted)
   cls (uint8): 0 not evaluated, 1 unburned, 2 low, 3 moderate, 4 high
-  inside (bool): pixel centre inside the perimeter
+  inside (bool): pixel centre inside the perimeter (unburned islands are holes)
+  inside_filled (bool): inside the outer edge of the fire (islands included)
 """
 from __future__ import annotations
 
@@ -68,13 +69,22 @@ def grid_for(perimeter_wgs84) -> dict:
             'height': int((y1 - y0) / s), 'res': s}
 
 
-def rasterize_inside(perimeter_wgs84, grid) -> np.ndarray:
-    """Boolean array: pixel centre inside the perimeter (shapely, no GDAL)."""
+def fill_holes(geom):
+    """The perimeter without its holes (unburned islands count as inside the fire)."""
+    from shapely.geometry import MultiPolygon, Polygon
+    parts = geom.geoms if hasattr(geom, 'geoms') else [geom]
+    polys = [Polygon(p.exterior) for p in parts if p.geom_type == 'Polygon']
+    return polys[0] if len(polys) == 1 else MultiPolygon(polys)
+
+
+def rasterize_inside(perimeter_wgs84, grid, filled: bool = False) -> np.ndarray:
+    """Boolean array: pixel centre inside the perimeter (shapely, no GDAL). filled=True:
+    inside the outer edge of the fire, unburned islands included."""
     import shapely
     from pyproj import Transformer
     from shapely.ops import transform
     to_utm = Transformer.from_crs(4326, grid['epsg'], always_xy=True).transform
-    poly = transform(to_utm, perimeter_wgs84)
+    poly = transform(to_utm, fill_holes(perimeter_wgs84) if filled else perimeter_wgs84)
     s = grid['res']
     xs = grid['x0'] + s / 2 + s * np.arange(grid['width'])
     ys = grid['y0'] - s / 2 - s * np.arange(grid['height'])
@@ -173,10 +183,11 @@ def compute(perimeter_path, fire_start, fire_end, out_dir, progress=None) -> dic
     say(0.92, 'Classifying')
     arrays = {b: data[..., i] for i, b in enumerate(bands)}
     inside = rasterize_inside(perim, grid)
+    filled = rasterize_inside(perim, grid, filled=True)
     cls = classify(arrays['rbr'], arrays['nbr_pre'])
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
-    np.savez_compressed(out_dir / 'severity.npz', cls=cls, inside=inside, **arrays)
+    np.savez_compressed(out_dir / 'severity.npz', cls=cls, inside=inside, inside_filled=filled, **arrays)
     summary = {
         'protocol_version': P.PROTOCOL_VERSION,
         'computed': dt.datetime.now().isoformat(timespec='seconds'),
