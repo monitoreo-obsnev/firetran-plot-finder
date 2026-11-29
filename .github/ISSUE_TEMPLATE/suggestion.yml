@@ -1,0 +1,44 @@
+name: Suggest a change
+description: A new option, file or text, an improvement of the protocol, or anything that would help your team
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. Changes to the plot protocol are agreed by the FIRETRAN network: say whether
+        your suggestion changes the rules for placing plots.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: At the bottom of the sidebar of the app (it is filled in if you came from the app)
+  - type: dropdown
+    id: profile
+    attributes:
+      label: Your profile
+      options:
+        - Researcher of the FIRETRAN network
+        - Other researcher
+        - Forest manager
+        - Student
+        - Other
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part of the app
+      options:
+        - 1 · Fire
+        - 2 · Burn severity
+        - 3 · Land-cover mask
+        - 4 · Habitat Functional Types
+        - 5 · Plots and the plot protocol
+        - 6 · Export and field sheets
+        - Manual / texts
+        - Other
+  - type: textarea
+    id: what
+    attributes:
+      label: What you would like
+      description: What you want to do, and why it would help
+    validations:
+      required: true

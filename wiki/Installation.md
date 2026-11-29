@@ -1,0 +1,57 @@
+# Installation
+
+> A one-click installer is in preparation. Until then, the app is installed in two parts.
+
+The app has two parts:
+
+1. **The app** (the window and steps 1–3, 5 and 6): Python with the packages of
+   `requirements.txt`.
+2. **The HFT engine** (step 4): GDAL, GRASS GIS and R, in the environment of the
+   [eHabitat+](https://github.com/monitoreo-obsnev/eHabpy/wiki) installer. On Windows the HFT model
+   of eHabitat+ does not work natively, so the engine runs in **WSL** (Ubuntu inside Windows); on
+   macOS and Linux it runs directly.
+
+You also need an internet connection: Sentinel-2, the DEM and the land-cover maps are read online.
+
+## 1. The app
+
+With Python 3.11 or later:
+
+```
+git clone https://github.com/Bea-Cazorla/firetran-plot-finder.git
+cd firetran-plot-finder
+python -m venv .venv
+.venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+python launcher.py
+```
+
+`python launcher.py --browser` opens it in the web browser instead of its own window. Your fires
+are saved in `FIRETRAN` in your user folder (e.g. `C:\Users\<you>\FIRETRAN`).
+
+## 2. The HFT engine
+
+### Windows
+
+1. In PowerShell: `wsl --install -d Ubuntu-24.04` and restart if asked. Open *Ubuntu* and create
+   your Linux user and password.
+2. In Ubuntu, install eHabitat+ (about 1 GB of download and 4 GB of disk, no administrator rights):
+
+   ```
+   bash -c "$(wget -qO- https://raw.githubusercontent.com/monitoreo-obsnev/eHabpy/master/app/installer/linux/install.sh)"
+   ```
+
+3. Open the app: step 4 finds the engine by itself (`~/eHabitat/env` in Ubuntu). The first time it
+   copies the engine code into `~/FIRETRAN_engine`.
+
+### macOS and Linux
+
+Install eHabitat+ with its installer (see the [eHabitat+ wiki](https://github.com/monitoreo-obsnev/eHabpy/wiki/Desktop-app));
+the app finds it in `~/eHabitat/env`. Another location: set the environment variable `FIRETRAN_ENV`.
+
+## Google Earth Engine
+
+Steps 2, 3 and 5 use Google Earth Engine. By default the app uses the **shared account of
+MonitorEO** (University of Granada), which gives each computer a monthly quota of free computing
+hours: nothing to set up. If you have your own Google Cloud project registered in Earth Engine,
+write it in step 2 → *Earth Engine account*.

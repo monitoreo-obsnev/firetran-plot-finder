@@ -167,6 +167,7 @@ def error(message: str, exc: BaseException | None = None):
 
 
 def credits():
+    from . import links
     logo = _data_uri('logo_ugr.png')
     funders = _data_uri('logo_miciu_ue_aei.png')
     projects = ''.join(
@@ -176,4 +177,6 @@ def credits():
         f'<div class="ft-credits"><div class="logo">{f"<img src={chr(34)}{logo}{chr(34)} alt=UGR>" if logo else ""}'
         f'</div><div><h5>Developed at the University of Granada (UGR) within</h5>{projects}'
         f'<div class="funders">{f"<img src={chr(34)}{funders}{chr(34)} alt={chr(34)}MICIU, EU and AEI{chr(34)}>" if funders else ""}'
-        f'</div></div></div>', unsafe_allow_html=True)
+        f'</div><p class="p" style="margin-top:.9rem">MonitorEO4Restoration {html.escape(links.version_text())} · '
+        f'<a href="{links.REPO_URL}">GitHub</a> · <a href="{links.WIKI_URL}">Manual</a> · GPL-3.0</p>'
+        f'</div></div>', unsafe_allow_html=True)

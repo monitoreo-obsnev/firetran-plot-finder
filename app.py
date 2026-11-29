@@ -22,6 +22,7 @@ from firetran import __version__                      # noqa: E402
 from firetran import protocol as P                     # noqa: E402
 from firetran import engine as hft_engine              # noqa: E402
 from firetran import gee                               # noqa: E402
+from firetran import links                             # noqa: E402
 from firetran import geotiff                           # noqa: E402
 from firetran import landcover as lc                   # noqa: E402
 from firetran import severity as sev                   # noqa: E402
@@ -866,6 +867,85 @@ def plots_step(pr: P.Project):
                    help=HELP['block'])
 
 
+EXPORT_FILES = [
+    ('zip', 'Everything (ZIP)', 'All the files below in one ZIP, to keep or send to the network.'),
+    ('pdf', 'Field sheets (PDF)', 'One printable page per plot.'),
+    ('gpx', 'GPS waypoints (GPX)', 'For GPS units and phone apps.'),
+    ('kml', 'Google Earth (KML)', 'Plots and their 10 m squares, by type.'),
+    ('gpkg', 'GIS layers (GeoPackage)', 'Plots, pixels, windows, perimeter and buffer.'),
+    ('csv', 'Table (CSV)', 'Every plot with its coordinates and values.'),
+    ('params', 'Parameters (YAML)', 'Everything needed to repeat the selection.'),
+]
+
+
+def open_folder(path: Path):
+    import os
+    import subprocess
+    if sys.platform.startswith('win'):
+        os.startfile(str(path))                           # noqa: S606
+    elif sys.platform == 'darwin':
+        subprocess.Popen(['open', str(path)])
+    else:
+        subprocess.Popen(['xdg-open', str(path)])
+
+
+def export_step(pr: P.Project):
+    from firetran import export as exportmod
+    if not pr.fire_name:
+        st.warning('Enter the fire in step 1 first.')
+        return
+    folder = storage.fire_dir(pr)
+    result = plotsmod.load(folder)
+    summary, _ = sev.load(folder)
+    if result is None or summary is None:
+        st.warning('Place the plots in step 5 first.')
+        return
+    out = folder / 'export'
+    zip_ = out / f'{pr.code}_FIRETRAN.zip'
+    done = zip_.exists()
+    stale = done and (folder / 'plots.json').stat().st_mtime > zip_.stat().st_mtime
+    if stale:
+        st.warning('The plots have changed since the files were made. Make them again.')
+    satellite = st.checkbox('Satellite imagery in the field sheets (needs internet)', value=True,
+                            help='The maps of the field sheets use Esri World Imagery. Without it they are '
+                                 'drawn on a plain background, faster and without internet.')
+    n = len(result['plots'])
+    label = 'Make the files' if not done else 'Make the files again'
+    if st.button(label, type='primary' if not done or stale else 'secondary'):
+        bar = st.progress(0.0, 'Starting…')
+        try:
+            exportmod.export_all(pr, folder, result, summary['grid'], satellite=satellite,
+                                 progress=lambda f, t: bar.progress(min(f, 1.0), t))
+        except Exception as exc:                          # noqa: BLE001
+            ui.error('The files could not be made.', exc)
+            return
+        st.rerun()
+    if not done:
+        st.caption(f'{n} plots: about {max(1, round(n * 1.5 / 60))} minute(s) with satellite imagery.')
+        return
+
+    st.markdown('#### Download', help=HELP['params'])
+    files = {k: out / f'{pr.code}_{suffix}' for k, suffix in
+             (('zip', 'FIRETRAN.zip'), ('pdf', 'field_sheets.pdf'), ('gpx', 'plots.gpx'), ('kml', 'plots.kml'),
+              ('gpkg', 'plots.gpkg'), ('csv', 'plots.csv'), ('params', 'parameters.yaml'))}
+    mimes = {'zip': 'application/zip', 'pdf': 'application/pdf', 'gpx': 'application/gpx+xml',
+             'kml': 'application/vnd.google-earth.kml+xml', 'gpkg': 'application/geopackage+sqlite3',
+             'csv': 'text/csv', 'params': 'application/x-yaml'}
+    for key, title, desc in EXPORT_FILES:
+        f = files[key]
+        if not f.exists():
+            continue
+        c1, c2 = st.columns([1, 2])
+        c1.download_button(f'{title} · {f.stat().st_size / 1e6:.1f} MB' if f.stat().st_size > 1e6
+                           else f'{title} · {f.stat().st_size / 1e3:.0f} KB', f.read_bytes(), file_name=f.name,
+                           mime=mimes[key], key=f'dl_{key}', type='primary' if key == 'zip' else 'secondary',
+                           width='stretch')
+        c2.caption(desc)
+    st.caption(f'The files are also in {out}')
+    if st.button('Open the folder', icon=':material/folder_open:'):
+        open_folder(out)
+
+
 # ---------------------------------------------------------------- sidebar
 with st.sidebar:
     ui.sidebar_brand(__version__, P.PROTOCOL_VERSION)
@@ -902,7 +982,16 @@ with st.sidebar:
             st.session_state.project = P.Project()
             go('fire')
             st.rerun()
-    st.caption(f'Version {__version__} · protocol {P.PROTOCOL_VERSION}', help=HELP['protocol'])
+    with st.expander('Help and suggestions'):
+        st.markdown(f':material/menu_book: [Manual (wiki)]({links.WIKI_URL})')
+        st.markdown(f':material/bug_report: [Report an error]({links.issue("error.yml")})')
+        st.markdown(f':material/lightbulb: [Suggest a change]({links.issue("suggestion.yml")})')
+        if links.form():
+            st.markdown(f':material/chat: [Anonymous form]({links.form()})')
+        st.caption('GitHub needs an account; you can paste screenshots and follow the answer. '
+                   + ('The anonymous form needs no account, name or email, so nobody can answer you. '
+                      if links.form() else '') + 'The version is already filled in.')
+    st.caption(f'Version {links.version_text()} · protocol {P.PROTOCOL_VERSION}', help=HELP['protocol'])
 
 
 # ---------------------------------------------------------------- header
@@ -1123,10 +1212,7 @@ elif step == 'export':
     st.markdown('- **PDF field sheets**, one per plot', help=HELP['sheets'])
     st.markdown('- **Parameters file**, so the results can be reproduced',
                 help=HELP['params'])
-    soon('A download button for each file, plus a ZIP with everything.')
-    if st.button('Save project', type='primary'):
-        path = storage.save(pr)
-        st.success(f'Saved: {path}')
+    export_step(pr)
 
 
 # ---------------------------------------------------------------- credits (every page)

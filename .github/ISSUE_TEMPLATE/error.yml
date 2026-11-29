@@ -1,0 +1,47 @@
+name: Report an error
+description: Something in MonitorEO4Restoration does not work as it should
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. You can paste or drag screenshots into the boxes below.
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      description: At the bottom of the sidebar of the app (it is filled in if you came from the app)
+  - type: dropdown
+    id: system
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other
+  - type: dropdown
+    id: step
+    attributes:
+      label: Step
+      options:
+        - 1 · Fire
+        - 2 · Burn severity
+        - 3 · Land-cover mask
+        - 4 · Habitat Functional Types (HFT engine)
+        - 5 · Plots
+        - 6 · Export
+        - Installation / opening the app
+        - Other
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: The message you saw (and its "Technical details"), the text of the console window, "Engine messages" for step 4, and screenshots
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How to repeat it
+      description: Which options you chose, and the country and approximate size of the fire

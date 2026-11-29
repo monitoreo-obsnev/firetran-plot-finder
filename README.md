@@ -62,7 +62,13 @@ Each fire is kept in `~/FIRETRAN/<fire code>/`.
   slope and previous fires (MODIS MCD64A1) are optional filters, off by default. Saved
   as `plots.json` and `plots.csv`. Los Guájares: 30 pairs + 20 reserve pairs in 10 of
   the 11 HFTs.
-- Step 6 (export): interface only; next.
+- Step 6 (export): done. GPX, KML, GeoPackage (plots, pixels, windows, perimeter,
+  buffer), CSV, PDF field sheets (one page per plot, maps on Esri imagery, written as
+  JPEG pages: ~180 KB a page), parameters (YAML), README and a ZIP.
+
+Manual: [wiki/](wiki/Home.md) (to be copied to the GitHub wiki when the repository is
+public). Suggestions: GitHub issue forms in `.github/ISSUE_TEMPLATE`; the anonymous form
+is described in [docs/feedback_form.md](docs/feedback_form.md).
 
 ## Design and credits
 

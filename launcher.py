@@ -198,7 +198,8 @@ def main():
     test = '--test-window' in sys.argv
     with_window = test or '--browser' not in sys.argv
     print('=' * 60)
-    print(f'  {TITLE}')
+    from firetran import __date__, __version__
+    print(f'  {TITLE} {__version__} ({__date__})')
     print(f'  Your fires and plots: {out}')
     print('  Keep this console open while you use the program.')
     print('=' * 60, flush=True)
