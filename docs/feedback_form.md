@@ -1,28 +1,26 @@
 # Anonymous suggestions form
 
-A Google Form of the team account (everest@go.ugr.es), like that of the Borreguiles app and
-MonitorEO, for people without a GitHub account. It collects no email addresses ("Collect email
-addresses: Do not collect") and anyone with the link can answer.
+**MonitorEO4Restoration: suggestions and errors / sugerencias y errores**, a Google Form of the
+team account (everest@go.ugr.es), made on 29-11-2026 as a copy of that of the Borreguiles app
+(and MonitorEO), for people without a GitHub account.
 
-**Title:** MonitorEO4Restoration – suggestions and errors
-**Description:** Tell us what you wanted to do, what happened, or what you would change. This form
-is anonymous: we cannot answer you. To follow the answer, use GitHub (Report an error / Suggest a
-change in the app).
+- Public link: https://docs.google.com/forms/d/e/1FAIpQLSfwUTvHrWHOjHsCQe0xE0ATiWypM2ZFRzm7735r0SaZBac1aQ/viewform
+- Edit (team account): https://docs.google.com/forms/d/1vRr8EYffSIj4LOOpxHFvA9ebueh5IbuCs26lxViHr0c/edit
+- Settings: does not collect email addresses, no sign-in, anyone with the link can answer,
+  published.
 
-| # | Question | Type | Options |
+Questions (English / Spanish):
+
+| # | Question | Type | `entry` |
 |---|---|---|---|
-| 1 | What is it about? | Multiple choice, required | Something does not work · A suggestion · A question about the protocol · Other |
-| 2 | Part of the app | Multiple choice | 1 · Fire · 2 · Burn severity · 3 · Land-cover mask · 4 · Habitat Functional Types · 5 · Plots · 6 · Export and field sheets · Installation / opening the app · Other |
-| 3 | Version | Short answer | (prefilled by the app) |
-| 4 | Computer | Multiple choice | Windows · macOS · Linux |
-| 5 | Country of the fire | Short answer | |
-| 6 | Describe it | Paragraph, required | |
-| 7 | Text of the error or of "Engine messages" | Paragraph | |
-| 8 | Link to screenshots (optional) | Short answer | |
+| 1 | What would you like to do? (Report an error, Suggest a change, Something else) | Multiple choice, required | 848699343 |
+| 2 | Which part of the app? (Installation or start; 1 · Fire; 2 · Burn severity; 3 · Land-cover mask; 4 · Habitat Functional Types; 5 · Plots; 6 · Export and field sheets; Documentation or manual; Other) | Multiple choice, required | 2000956224 |
+| 3 | Version (if you know it) | Short answer, prefilled by the app | **666897268** |
+| 4 | Computer (Windows, macOS, Linux, I don't know) | Multiple choice | 146765963 |
+| 5 | Description | Paragraph, required | 185558525 |
+| 6 | Link to screenshots (optional) | Short answer | 1817049282 |
+| 7 | Console text (optional) | Paragraph | 1440064022 |
 
-**Connecting it to the app:** in the form, ⋮ → *Get pre-filled link*, write `0.0.0` in *Version*,
-*Get link*, and copy:
-- the part before `?` into `FORM_URL` in `firetran/links.py`;
-- the `entry.<number>` of the version into `FORM_VERSION_FIELD`.
-
-Then add it to `.github/ISSUE_TEMPLATE/config.yml` (commented lines there).
+The app opens it with the version filled in (`FORM_URL` and `FORM_VERSION_FIELD` in
+`firetran/links.py`). The answers are in the *Respuestas* tab of the form; a spreadsheet can be
+linked from there, as in the Borreguiles form.

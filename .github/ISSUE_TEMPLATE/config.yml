@@ -3,8 +3,6 @@ contact_links:
   - name: Manual
     url: https://github.com/Bea-Cazorla/firetran-plot-finder/blob/main/wiki/Home.md
     about: How to use MonitorEO4Restoration, step by step
-  # Anonymous form (no GitHub account): when it exists (team account everest@go.ugr.es,
-  # questions in docs/feedback_form.md), add:
-  # - name: Anonymous form
-  #   url: <link of the form>
-  #   about: Without a GitHub account, name or email
+  - name: Anonymous form / Formulario anónimo
+    url: https://docs.google.com/forms/d/e/1FAIpQLSfwUTvHrWHOjHsCQe0xE0ATiWypM2ZFRzm7735r0SaZBac1aQ/viewform
+    about: Without a GitHub account, name or email / Sin cuenta de GitHub, nombre ni correo

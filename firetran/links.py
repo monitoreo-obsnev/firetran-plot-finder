@@ -10,8 +10,8 @@ goes there. When it is public (or moved to monitoreo-obsnev), copy wiki/ to the 
 set WIKI_URL to REPO_URL + '/wiki'.
 
 The anonymous form: a Google Form of the team account (everest@go.ugr.es), like that of
-the Borreguiles app (questions in docs/feedback_form.md). Until it exists FORM_URL is
-empty and the app does not show it.
+the Borreguiles app (see docs/feedback_form.md). If FORM_URL is empty the app does not
+show it.
 """
 from __future__ import annotations
 
@@ -21,8 +21,11 @@ from . import __date__, __version__
 
 REPO_URL = 'https://github.com/Bea-Cazorla/firetran-plot-finder'
 WIKI_URL = REPO_URL + '/blob/main/wiki/Home.md'
-FORM_URL = ''                    # https://docs.google.com/forms/d/e/<id>/viewform
-FORM_VERSION_FIELD = ''          # entry.<number> of the version question (prefilled link)
+# "MonitorEO4Restoration: suggestions and errors / sugerencias y errores", owned by
+# everest@go.ugr.es (a copy of that of the Borreguiles app, 29-11-2026)
+FORM_URL = ('https://docs.google.com/forms/d/e/'
+            '1FAIpQLSfwUTvHrWHOjHsCQe0xE0ATiWypM2ZFRzm7735r0SaZBac1aQ/viewform')
+FORM_VERSION_FIELD = 'entry.666897268'   # the "Version" question (prefilled link)
 
 
 def version_text() -> str:
