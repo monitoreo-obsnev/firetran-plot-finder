@@ -7,4 +7,10 @@ streamlit-folium>=0.15
 geopandas>=0.13
 shapely>=2.0
 pyproj>=3.5
+numpy>=1.24
+pillow>=9.5
+requests>=2.31
+# Sentinel-2 and severity are computed in Earth Engine (shared MonitorEO account by
+# default), so no GDAL/rasterio is needed on the user's computer.
+earthengine-api>=1.4
 pytest

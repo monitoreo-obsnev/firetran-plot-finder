@@ -32,5 +32,9 @@ Each fire is kept in `~/FIRETRAN/<fire code>/`.
 
 ## Status
 
-Skeleton: the six steps (fire, severity, mask, HFTs, plots, export) keep the user's
-choices; the calculations are next.
+- Step 1 (fire, perimeter, image windows): done.
+- Step 2 (burn severity): done. RBR from Sentinel-2 median composites in Google Earth
+  Engine (shared MonitorEO account by default), with the dNBR offset of Parks et al.
+  (2014); saved as `severity.npz` and `severity.json` in the fire folder. Los Guájares
+  2022: 1,979 ha of high severity, 57 % of the evaluated area, in about 3 minutes.
+- Steps 3–6 (mask, HFTs, plots, export): interface only; the calculations are next.

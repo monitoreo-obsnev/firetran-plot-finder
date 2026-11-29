@@ -23,6 +23,24 @@ RBR_LOW_MAX = 0.200
 RBR_MODERATE_MAX = 0.355     # above: high severity (burned plots)
 NBR_PRE_MIN = 0.1            # pixels with less pre-fire vegetation are not evaluated
 
+# Sentinel-2 for severity: surface reflectance, harmonized (the +1000 offset of
+# processing baseline 04.00 already removed), clouds removed with the SCL band, and
+# the median NBR of each window. NBR = (B8 - B12) / (B8 + B12), at 10 m (B12, 20 m,
+# is split into its four 10 m pixels).
+S2_COLLECTION = 'COPERNICUS/S2_SR_HARMONIZED'
+S2_MAX_CLOUD_PCT = 70        # scenes with more cloud are skipped
+SCL_VALID = (4, 5, 6, 7, 11)  # vegetation, bare soil, water, unclassified, snow
+NIR_BAND, SWIR_BAND = 'B8', 'B12'
+
+# dNBR offset (Parks et al. 2014): the mean dNBR of unburned pixels in a ring outside
+# the perimeter is subtracted, so that changes not due to the fire (phenology,
+# different sun angle) do not count as severity.
+OFFSET_RING_M = (200, 1000)
+
+# Area analysed around the fire: the perimeter plus this buffer (control plots and
+# the unburned part of the HFTs).
+STUDY_BUFFER_M = 2000
+
 # Plots: one Sentinel-2 pixel, centred on the native S2 grid, inside a homogeneous
 # 3 x 3 block (same HFT, same severity class, not masked).
 PIXEL_SIZE_M = 10
@@ -115,6 +133,7 @@ class Project:
     min_plot_distance_m: int = 100
     exclude_reburns: bool = True
     max_slope_deg: int = 35
+    ee_project: str = ''          # empty: MonitorEO's shared Earth Engine account
     steps_done: list[str] = field(default_factory=list)
     protocol_version: str = PROTOCOL_VERSION
 

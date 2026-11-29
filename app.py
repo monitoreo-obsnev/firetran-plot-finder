@@ -19,6 +19,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from firetran import __version__                      # noqa: E402
 from firetran import protocol as P                     # noqa: E402
+from firetran import gee                               # noqa: E402
+from firetran import severity as sev                   # noqa: E402
 from firetran import storage                           # noqa: E402
 
 st.set_page_config(page_title='FIRETRAN Plot Finder', page_icon='🔥', layout='wide')
@@ -100,6 +102,26 @@ HELP = {
         'Where there was little vegetation before the fire (NBR < 0.1: bare soil, '
         'rock, very sparse scrub), the change cannot be measured reliably, so those '
         'pixels get no severity value and no plots.'),
+    'composite': (
+        'Instead of a single image, the app takes all the Sentinel-2 images of each '
+        'window, removes clouds and shadows with the scene classification band (SCL) '
+        'and keeps, for each pixel, the median NBR. This fills the gaps left by clouds '
+        'and avoids one bad image changing the result.'),
+    'offset': (
+        'Even without fire, NBR changes between the two windows (summer drought, first '
+        'rains, sun angle). Following Parks et al. (2014), the mean dNBR of a ring of '
+        'unburned vegetation outside the fire (200–1000 m from the perimeter) is '
+        'subtracted before calculating RBR.'),
+    'not_evaluated': (
+        'Pixels with no RBR: too little vegetation before the fire (NBR < 0.1: rock, '
+        'bare soil, crops after harvest, urban areas) or no clear image. No plots are '
+        'placed there.'),
+    'earth_engine': (
+        'The images are processed in Google Earth Engine, so nothing heavy is '
+        'downloaded. By default the app uses the shared account of MonitorEO (University '
+        'of Granada), which gives each computer some free hours of calculation per month. '
+        'If you have your own Google Cloud project registered in Earth Engine, you can '
+        'use it instead.'),
     'mask': (
         'A map of which pixels are the vegetation you want to study (for example, '
         'forest and shrubland). Plots are only placed inside it, so they do not fall '
@@ -178,7 +200,12 @@ st.markdown("""<style>
 # ---------------------------------------------------------------- state
 def project() -> P.Project:
     if 'project' not in st.session_state:
-        st.session_state.project = P.Project()
+        # on opening the app: the fire worked on most recently, if any
+        saved = sorted(storage.list_projects(), key=lambda p: p.stat().st_mtime)
+        try:
+            st.session_state.project = storage.load(saved[-1]) if saved else P.Project()
+        except Exception:                                # noqa: BLE001
+            st.session_state.project = P.Project()
     return st.session_state.project
 
 
@@ -206,6 +233,102 @@ def next_button(step: str, label: str = 'Save and continue', disabled: bool = Fa
         if i + 1 < len(keys):
             go(keys[i + 1])
         st.rerun()
+
+
+def earth_engine(pr: P.Project) -> bool:
+    """Start Earth Engine once per session (shared account unless a project is set)."""
+    key = f'ee_ok_{pr.ee_project}'
+    if not st.session_state.get(key):
+        with st.spinner('Connecting to Google Earth Engine…'):
+            ok, msg = gee.initialize(pr.ee_project or None)
+        st.session_state[key] = ok
+        st.session_state['ee_msg'] = msg
+        if not ok:
+            st.error(msg)
+            return False
+    return True
+
+
+def severity_map(summary: dict, arrays: dict, perimeter_file: str | None):
+    import folium
+    from streamlit_folium import st_folium
+    uri, bounds = sev.overlay_png(arrays['cls'], summary['grid'])
+    centre = [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2]
+    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery')
+    folium.raster_layers.ImageOverlay(uri, bounds, name='Burn severity (RBR)',
+                                      opacity=0.85).add_to(m)
+    if perimeter_file and Path(perimeter_file).exists():
+        import geopandas as gpd
+        folium.GeoJson(gpd.read_file(perimeter_file).to_crs(4326), name='Perimeter',
+                       style_function=lambda _: {'color': '#FFFFFF', 'weight': 2,
+                                                 'fillOpacity': 0}).add_to(m)
+    folium.LayerControl(collapsed=False).add_to(m)
+    m.fit_bounds(bounds)
+    legend = ''.join(
+        f'<span style="display:inline-block;width:.9em;height:.9em;margin:0 .3em 0 .9em;'
+        f'background:rgba{sev.CLASS_COLOURS[k][:3] + (sev.CLASS_COLOURS[k][3] / 255,)}">'
+        f'</span>{sev.CLASS_NAMES[k]}' for k in (1, 2, 3, 4))
+    st.markdown(legend + ' &nbsp; (no colour: not evaluated)', unsafe_allow_html=True)
+    st_folium(m, height=480, width='stretch', returned_objects=[])
+
+
+def severity_step(pr: P.Project):
+    st.markdown('**Calculate**', help=HELP['earth_engine'])
+    if not (pr.perimeter_file and Path(pr.perimeter_file).exists()):
+        st.warning('Upload the fire perimeter in step 1 first.')
+        return
+    with st.expander('Earth Engine account'):
+        st.caption(st.session_state.get('ee_msg', 'Not connected yet.'))
+        pr.ee_project = st.text_input(
+            'Your Google Cloud project (leave empty to use the shared MonitorEO account)',
+            pr.ee_project, help=HELP['earth_engine']).strip()
+
+    folder = storage.fire_dir(pr)
+    summary, arrays = sev.load(folder)
+    stale = bool(summary) and (summary['windows'] != {
+        'pre': [d.isoformat() for d in sev.windows(pr.fire_start, pr.fire_end)[:2]],
+        'post': [d.isoformat() for d in sev.windows(pr.fire_start, pr.fire_end)[2:]]})
+    if stale:
+        st.warning('The fire dates have changed since this severity was calculated. '
+                   'Calculate it again.')
+    label = 'Calculate burn severity' if summary is None else 'Calculate again'
+    if st.button(label, type='primary' if summary is None or stale else 'secondary'):
+        if earth_engine(pr):
+            bar = st.progress(0.0, 'Starting…')
+            try:
+                sev.compute(pr.perimeter_file, pr.fire_start, pr.fire_end, folder,
+                            progress=lambda f, t: bar.progress(min(f, 1.0), t))
+            except Exception as exc:                     # noqa: BLE001
+                st.error(f'The severity could not be calculated: {exc}')
+                return
+            storage.save(pr)
+            st.rerun()
+        return
+    if summary is None:
+        st.caption('It takes a few minutes (about 3 for a fire of 5,000 ha).')
+        return
+
+    st.markdown('**Result**')
+    rows = ['High', 'Moderate', 'Low', 'Unburned', 'Not evaluated']
+    st.table({
+        'Class': rows,
+        'Inside the perimeter (ha)': [f"{summary['inside_ha'][r]:,.0f}" for r in rows],
+        f'Outside, up to {P.STUDY_BUFFER_M / 1000:g} km (ha)':
+            [f"{summary['outside_ha'][r]:,.0f}" for r in rows],
+    })
+    evaluated = sum(v for k, v in summary['inside_ha'].items() if k != 'Not evaluated')
+    if evaluated:
+        st.caption(f"High severity: {summary['inside_ha']['High'] / evaluated:.0%} of the "
+                   f"evaluated area inside the perimeter "
+                   f"({evaluated:,.0f} of {summary['perimeter_ha']:,.0f} ha).",
+                   help=HELP['not_evaluated'])
+    imgs = summary['images']
+    st.caption(f"Images: {len(imgs['pre'])} before the fire ({imgs['pre'][0]} → "
+               f"{imgs['pre'][-1]}), {len(imgs['post'])} after ({imgs['post'][0]} → "
+               f"{imgs['post'][-1]}).", help=HELP['composite'])
+    st.caption(f"dNBR offset subtracted: {summary['dnbr_offset']:+.3f}.",
+               help=HELP['offset'])
+    severity_map(summary, arrays, pr.perimeter_file)
 
 
 # ---------------------------------------------------------------- sidebar
@@ -342,9 +465,9 @@ elif step == 'severity':
     })
     st.caption(f'Pixels with pre-fire NBR < {P.NBR_PRE_MIN} (little vegetation before '
                'the fire) are not evaluated.', help=HELP['nbr_pre'])
-    soon('The app will calculate RBR from Sentinel-2 (10–20 m) and map it, with the '
-         'area of each class in hectares.')
-    next_button('severity')
+    severity_step(pr)
+    next_button('severity', disabled=sev.load(storage.fire_dir(pr))[0] is None
+                if pr.fire_name else True)
 
 
 # ---------------------------------------------------------------- 3 mask
