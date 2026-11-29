@@ -156,7 +156,7 @@ def prepare_ehabpy(work: Path) -> Path:
         if not (EHABPY_SRC / 'segm_optim' / 'run_hft.py').exists():
             raise FileNotFoundError(f'eHabitat+ code not found in {EHABPY_SRC} (set FIRETRAN_EHABPY)')
         shutil.copytree(EHABPY_SRC, dst, ignore=shutil.ignore_patterns(*EHABPY_SKIP))
-    for d in ('inVars', 'segm_optim/pa', 'results'):
+    for d in ('inVars', 'segm_optim/pa', 'segm_optim/results'):
         (dst / d).mkdir(parents=True, exist_ok=True)
     return dst
 
@@ -220,7 +220,8 @@ def run(cmd, cwd, fire_dir, detail):
     import subprocess
     status(fire_dir, state='running', step='hft', detail=detail)
     log('$', ' '.join(str(c) for c in cmd))
-    r = subprocess.run([str(c) for c in cmd], cwd=cwd)
+    # no keyboard: a script that asks something must not wait for an answer that never comes
+    r = subprocess.run([str(c) for c in cmd], cwd=cwd, stdin=subprocess.DEVNULL)
     if r.returncode != 0:
         raise RuntimeError(f'{detail} failed (exit {r.returncode})')
 
@@ -241,8 +242,11 @@ def run_hft(fire_dir: Path, work: Path, grid: dict, files: dict) -> Path:
     (so / 'config.py').write_text(cfg, encoding='utf-8')
     run([sys.executable, 'setup.py', '--study-area', sa.relative_to(so), '--grassdb', work / 'grassdata',
          '--overwrite'], so, fire_dir, 'setup')
+    # the results of earlier runs of this fire would make run_hft.py ask whether to replace them
+    for old in (so / 'results').glob('*/firetran*'):
+        shutil.rmtree(old, ignore_errors=True)
     run([sys.executable, 'run_hft.py', '--scenario', 'firetran'], so, fire_dir, 'HFT model')
-    return eh / 'results'
+    return so / 'results'               # eHabitat+ writes its results in segm_optim/results
 
 
 # ---------------------------------------------------------------- results for the app
@@ -297,7 +301,13 @@ def export_results(fire_dir: Path, results: Path, grid: dict) -> dict:
         if 'HFT' in head and 'colour' in head:
             colours = {int(r[head.index('HFT')]): r[head.index('colour')].strip('"') for r in rows[1:]}
     n = int(hft.max())
-    info = {'cut': cut, 'threshold': threshold, 'n_hft': n, 'colours': colours,
+    version = None                         # the release of eHabitat+ that made these HFTs
+    readme = results.parent.parent / 'README.md'
+    if readme.exists():
+        import re
+        m = re.search(r'^### \[(\d+(?:\.\d+)+)\]', readme.read_text(encoding='utf-8'), flags=re.M)
+        version = m.group(1) if m else None
+    info = {'cut': cut, 'threshold': threshold, 'n_hft': n, 'colours': colours, 'ehabpy_version': version,
             'area_ha': {str(k): round(float((hft == k).sum() * s * s / 1e4), 1) for k in range(1, n + 1)},
             'ehabpy_results': str(run_dir), 'created': dt.datetime.now().isoformat(timespec='seconds')}
     (out / 'hft.json').write_text(json.dumps(info, indent=2), encoding='utf-8')

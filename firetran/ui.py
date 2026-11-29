@@ -18,6 +18,7 @@ import streamlit as st
 ASSETS = Path(__file__).resolve().parent.parent / 'assets'
 
 UGR_RED, UGR_RED_DARK, UGR_RED_SOFT = '#CB2A31', '#9E1F25', '#F7E4E5'
+CONTROL_BLUE = '#2C7BB6'        # control plots and unburned areas (not green: colour blindness)
 INK, PAPER = '#231F20', '#F7F5F3'
 
 PROJECTS = [
@@ -43,7 +44,7 @@ CSS = """
 @import url('https://fonts.googleapis.com/css2?family=Cabin:wght@400;500;600;700&family=Crimson+Pro:wght@400;500;600&display=swap');
 :root{
   --ugr:#CB2A31; --ugr-dark:#9E1F25; --ugr-soft:#F7E4E5; --ink:#231F20; --paper:#F7F5F3;
-  --text:#4A4747; --muted:#7A7676; --line:#E2DEDC;
+  --text:#4A4747; --muted:#6B6767; --line:#E2DEDC;
   --sans:"Gill Sans","Gill Sans MT","Cabin",system-ui,sans-serif;
   --serif:"Minion Pro","MinionPro","Crimson Pro",Georgia,serif;
   --shadow:0 1px 2px rgba(35,31,32,.06),0 8px 24px -12px rgba(35,31,32,.14);
@@ -68,7 +69,7 @@ html, body, [data-testid="stApp"], [data-testid="stApp"] p, [data-testid="stApp"
 [data-testid="stSidebar"] [data-testid="stSidebarContent"]{padding-top:.4rem}
 .ft-brand{display:flex;flex-direction:column;gap:.9rem;margin:.2rem 0 .4rem}
 .ft-brand img{width:112px;height:auto}
-.ft-app .t{font:700 15px var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--ink)}
+.ft-app .t{font:600 19px var(--serif);letter-spacing:.005em;color:var(--ink);line-height:1.1}
 .ft-app .s{font-size:12.5px;color:var(--muted);margin-top:2px}
 .st-key-stepper button{justify-content:flex-start;border:0;background:transparent;color:var(--ink);
   font-size:14.5px;padding:.42rem .65rem;border-radius:8px;min-height:0;box-shadow:none}
@@ -133,8 +134,8 @@ def apply_style():
 def sidebar_brand(version: str, protocol: str):
     logo = _data_uri('logo_ugr.png')
     img = f'<img src="{logo}" alt="Universidad de Granada">' if logo else ''
-    st.markdown(f'<div class="ft-brand">{img}<div class="ft-app"><div class="t">FIRETRAN Plot Finder</div>'
-                f'<div class="s">Paired post-fire plots · v{version} · protocol {protocol}</div></div></div>',
+    st.markdown(f'<div class="ft-brand">{img}<div class="ft-app"><div class="t">MonitorEO4Restoration</div>'
+                f'<div class="s">Paired post-fire plots · FIRETRAN network</div></div></div>',
                 unsafe_allow_html=True)
 
 
@@ -157,6 +158,14 @@ def firebox(code: str, place: str, dates: str, folder: str):
                 unsafe_allow_html=True)
 
 
+def error(message: str, exc: BaseException | None = None):
+    """An error in words, with the technical details folded away."""
+    st.error(message)
+    if exc is not None:
+        with st.expander('Technical details'):
+            st.code(f'{type(exc).__name__}: {exc}', language=None)
+
+
 def credits():
     logo = _data_uri('logo_ugr.png')
     funders = _data_uri('logo_miciu_ue_aei.png')
@@ -165,6 +174,6 @@ def credits():
         f'{html.escape(p["funding"])}. {html.escape(p["people"])}.</p>' for p in PROJECTS)
     st.markdown(
         f'<div class="ft-credits"><div class="logo">{f"<img src={chr(34)}{logo}{chr(34)} alt=UGR>" if logo else ""}'
-        f'</div><div><h5>Developed at the Universidad de Granada within</h5>{projects}'
+        f'</div><div><h5>Developed at the University of Granada (UGR) within</h5>{projects}'
         f'<div class="funders">{f"<img src={chr(34)}{funders}{chr(34)} alt={chr(34)}MICIU, EU and AEI{chr(34)}>" if funders else ""}'
         f'</div></div></div>', unsafe_allow_html=True)

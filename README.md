@@ -1,4 +1,6 @@
-# FIRETRAN Plot Finder
+# MonitorEO4Restoration
+
+*Paired post-fire sampling plots for the FIRETRAN network.*
 
 Desktop app for the FIRETRAN network (Leverkus & Beierkuhnlein,
 [Plinius19-117](https://doi.org/10.5194/egusphere-plinius19-117)): it places paired

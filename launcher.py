@@ -1,5 +1,5 @@
 """
-launcher.py: opens FIRETRAN Plot Finder in its own window.
+launcher.py: opens MonitorEO4Restoration in its own window.
 
 Same design as the Borreguiles app (borreguil-detector, branch pywebview): the
 Streamlit server runs in another process (this same program with --server), because
@@ -37,8 +37,8 @@ sys.path.insert(0, str(HERE))
 
 from firetran.storage import data_dir  # noqa: E402
 
-TITLE = 'FIRETRAN Plot Finder'
-APP_MARKER = 'FIRETRAN Plot Finder'   # text app.py writes; --test-window looks for it
+TITLE = 'MonitorEO4Restoration'
+APP_MARKER = 'MonitorEO4Restoration'   # text app.py writes; --test-window looks for it
 
 _PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>{title}</title><style>
@@ -54,7 +54,7 @@ border:.3em solid #F7E4E5;border-top-color:#CB2A31;animation:s 1s linear infinit
 
 LOADING = _PAGE.format(
     title=TITLE,
-    body='<h1>FIRETRAN Plot Finder</h1><p>Paired post-fire plots by habitat type and '
+    body='<h1>MonitorEO4Restoration</h1><p>Paired post-fire plots by habitat type and '
          'burn severity</p><p>Opening the app…</p><div class="spin"></div>')
 
 NOT_STARTED = _PAGE.format(

@@ -27,6 +27,20 @@ def save(project: Project) -> Path:
     return path
 
 
+def rename_fire(project: Project, old_code: str) -> Path:
+    """Move the folder of a fire after its code changed (before it has results), and
+    the paths of its files with it."""
+    import shutil
+    old, new = data_dir() / old_code, data_dir() / project.code
+    shutil.move(str(old), str(new))
+    for attr in ('perimeter_file', 'mask_file'):
+        p = getattr(project, attr)
+        if p and Path(p).parent == old:
+            setattr(project, attr, str(new / Path(p).name))
+    save(project)
+    return new
+
+
 def list_projects() -> list[Path]:
     return sorted(p for p in data_dir().glob('*/project.json'))
 

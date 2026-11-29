@@ -23,7 +23,9 @@ import numpy as np
 from . import protocol as P
 
 CLASS_NAMES = {0: 'Not evaluated', 1: 'Unburned', 2: 'Low', 3: 'Moderate', 4: 'High'}
-CLASS_COLOURS = {0: (0, 0, 0, 0), 1: (26, 152, 80, 200), 2: (254, 224, 139, 210),
+# blue - yellow - orange - dark red: unburned and high severity stay distinct for people with
+# red-green colour blindness (a green-red scale does not)
+CLASS_COLOURS = {0: (0, 0, 0, 0), 1: (44, 123, 182, 200), 2: (254, 224, 139, 210),
                  3: (244, 109, 67, 220), 4: (165, 0, 38, 230)}
 
 

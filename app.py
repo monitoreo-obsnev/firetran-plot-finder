@@ -1,5 +1,5 @@
 """
-FIRETRAN Plot Finder: Streamlit interface (opened by launcher.py in its own window).
+MonitorEO4Restoration: Streamlit interface (opened by launcher.py in its own window).
 
 A wizard of six steps. Each fire is a project saved in ~/FIRETRAN/<fire code>/.
 In this first version (skeleton) the steps keep the user's choices; the
@@ -30,7 +30,7 @@ from firetran import storage                           # noqa: E402
 from firetran import topo                              # noqa: E402
 from firetran import ui                                # noqa: E402
 
-st.set_page_config(page_title='FIRETRAN Plot Finder', page_icon='🔥', layout='wide')
+st.set_page_config(page_title='MonitorEO4Restoration', page_icon='🔥', layout='wide')
 
 STEPS = [
     ('fire', '1 · Fire'),
@@ -70,17 +70,18 @@ HELP = {
     'year': 'Year of the fire.',
     'fire_start': 'Date the fire started.',
     'fire_end': (
-        'Date the fire was declared controlled. Leave the same date as the start if '
-        'you do not know it. It sets when the post-fire images begin.'),
+        'Date the fire was declared controlled. If you do not know it, leave it empty: '
+        'the start date is used. It sets when the post-fire images begin.'),
     'windows': (
-        'Severity compares a Sentinel-2 image from before the fire with one from '
-        'after it. The app picks the clearest images in these windows: the 60 days '
+        'Severity compares Sentinel-2 images from before the fire with images from '
+        'after it. The app combines all the clear images of each window (the median NBR of '
+        'each pixel): the 60 days '
         'before the start, and from 3 to about 7 weeks after the fire was controlled '
         '(after the smoke and ash are gone, before vegetation starts to regrow). The '
         'windows are the same for every site so that severities are comparable.'),
     'perimeter': (
-        'The outline of the burned area. Use the official perimeter if you have one; '
-        'otherwise the app can map it from Sentinel-2 images.'),
+        'The outline of the burned area: the official perimeter, or one mapped from '
+        'satellite images (for example with MonitorEO).'),
     'perimeter_upload': (
         'A polygon file of the burned area in any coordinate system: GeoJSON (.geojson), '
         'GeoPackage (.gpkg), Google Earth (.kml) or a shapefile compressed in a .zip '
@@ -91,8 +92,8 @@ HELP = {
         'fire.'),
     'rbr': (
         'RBR (Relativized Burn Ratio; Parks et al. 2014) measures how much the '
-        'vegetation changed with the fire. It is the drop in NBR (dNBR) divided by the '
-        'NBR before the fire + 1.001. Dividing by the pre-fire value makes it '
+        'vegetation changed with the fire. It is the drop in NBR (dNBR) divided by '
+        '(pre-fire NBR + 1.001). Dividing by the pre-fire value makes it '
         'comparable between fires with dense and sparse vegetation, which is why the '
         'protocol uses it for the whole Mediterranean.'),
     'nbr': (
@@ -126,7 +127,7 @@ HELP = {
     'earth_engine': (
         'The images are processed in Google Earth Engine, so nothing heavy is '
         'downloaded. By default the app uses the shared account of MonitorEO (University '
-        'of Granada), which gives each computer some free hours of calculation per month. '
+        'of Granada), which gives each computer a monthly quota of free computing hours. '
         'If you have your own Google Cloud project registered in Earth Engine, you can '
         'use it instead.'),
     'hft_variables': (
@@ -134,23 +135,23 @@ HELP = {
         'of every site of the network are built in the same way. The Sentinel-2 variables '
         'use the 4 calendar years before the fire, in 16-day composites without clouds, '
         'snow or badly lit slopes. CHELSA monthly temperature ends in 2019, so for recent '
-        'fires it is 2018-2019.'),
+        'fires it is 2018–2019.'),
     'hft_time': (
         'Most of the time goes into reading every Sentinel-2 image of 4 years (about 50 '
-        'per year, 7 bands each) from Amazon Web Services: about 2-3 hours for a fire like '
-        'Los Guájares (200 km² with the 2 km around it), less with a good connection. The '
+        'per year, 7 bands each) from Amazon Web Services: about 1 hour for a fire like '
+        'Los Guájares (200 km² with the 2 km around it), depending on the connection. The '
         'HFT model itself takes a few minutes. The engine keeps running if you close the '
         'app; open it again to see the result.'),
     'hft_candidates': (
         'For each HFT: hectares where a burned plot can go (the plot at high severity, its '
         'whole 3 × 3 window burned, inside the fire and more than 20 m from its edge) and '
-        'where a control plot can go (the whole window unburned, outside the fire, 20-500 m '
+        'where a control plot can go (the whole window unburned, outside the fire, 20–500 m '
         'from it), with at least 8 of the 9 pixels of the window in that HFT and in the mask. '
         'Only HFTs with both get plots.'),
     'pairing': (
         'Each burned plot gets, among the control candidates of the same HFT, the one most '
         'similar in elevation, slope and aspect (aspect only on slopes of 5° or more), with '
-        'a small preference for the nearest ones (4 km count as much as one standard '
+        'a small preference for the nearest ones (4 km weigh as much as one standard '
         'deviation of elevation or slope). The burned plots are drawn at random with a seed '
         'fixed by the fire code, so the same fire always gives the same plots.'),
     'pair_distance': ('Distance between the burned plot and its control plot.'),
@@ -233,11 +234,11 @@ HELP = {
         'Minimum distance between any two plots, so they are not too close and do not '
         'repeat the same information.'),
     'reburns': (
-        'Areas that also burned in the previous 20 years (from the MODIS burned area '
-        'product) are excluded, because their recovery would mix two fires.'),
+        'If ticked, areas that also burned in the 20 years before the fire (MODIS burned '
+        'area product) are excluded, because their recovery would mix two fires.'),
     'slope': (
-        'Pixels steeper than this are excluded: they are dangerous or impossible to '
-        'sample, and their satellite signal is affected by shadows.'),
+        'If ticked, pixels steeper than this are excluded: they are dangerous or '
+        'impossible to sample, and their satellite signal is affected by shadows.'),
     'plot_code': (
         'Every plot gets a unique code: fire code + HFT number + IN (burned) or OUT '
         '(control) + plot number. The pair shares HFT and number, e.g. '
@@ -279,6 +280,21 @@ def mark_done(step: str):
     storage.save(pr)
 
 
+def step_done(pr: P.Project, key: str) -> bool:
+    """A step is done when its results exist (not only when its button was pressed)."""
+    if not (pr.fire_name and pr.fire_start):
+        return False
+    folder = storage.data_dir() / pr.code
+    return {
+        'fire': bool(pr.perimeter_file) and Path(pr.perimeter_file).exists(),
+        'severity': (folder / 'severity.json').exists(),
+        'mask': (folder / 'mask.json').exists(),
+        'hft': (folder / 'hft' / 'hft.json').exists(),
+        'plots': (folder / 'plots.json').exists(),
+        'export': (folder / 'export').exists(),
+    }.get(key, False)
+
+
 def go(step: str):
     st.session_state.step = step
 
@@ -288,9 +304,11 @@ def soon(text: str):
                 unsafe_allow_html=True)
 
 
-def next_button(step: str, label: str = 'Save and continue', disabled: bool = False):
+def next_button(step: str, label: str = 'Save and continue', disabled: bool = False, why: str = ''):
     keys = [k for k, _ in STEPS]
     i = keys.index(step)
+    if disabled and why:
+        st.caption(why)
     if st.button(label, type='primary', disabled=disabled, key=f'next_{step}'):
         mark_done(step)
         if i + 1 < len(keys):
@@ -317,7 +335,7 @@ def severity_map(summary: dict, arrays: dict, perimeter_file: str | None):
     from streamlit_folium import st_folium
     uri, bounds = sev.overlay_png(arrays['cls'], summary['grid'])
     centre = [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2]
-    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery')
+    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery', scrollWheelZoom=False)
     folium.raster_layers.ImageOverlay(uri, bounds, name='Burn severity (RBR)',
                                       opacity=0.85).add_to(m)
     if perimeter_file and Path(perimeter_file).exists():
@@ -351,7 +369,12 @@ def severity_step(pr: P.Project):
     stale = bool(summary) and (summary['windows'] != {
         'pre': [d.isoformat() for d in sev.windows(pr.fire_start, pr.fire_end)[:2]],
         'post': [d.isoformat() for d in sev.windows(pr.fire_start, pr.fire_end)[2:]]})
-    if stale:
+    new_perimeter = bool(summary) and Path(pr.perimeter_file).stat().st_mtime > \
+        (folder / 'severity.json').stat().st_mtime
+    if new_perimeter and not stale:
+        st.warning('A new perimeter was uploaded after this severity was calculated. Calculate it again.')
+        stale = True
+    elif stale:
         st.warning('The fire dates have changed since this severity was calculated. '
                    'Calculate it again.')
     label = 'Calculate burn severity' if summary is None else 'Calculate again'
@@ -362,7 +385,7 @@ def severity_step(pr: P.Project):
                 sev.compute(pr.perimeter_file, pr.fire_start, pr.fire_end, folder,
                             progress=lambda f, t: bar.progress(min(f, 1.0), t))
             except Exception as exc:                     # noqa: BLE001
-                st.error(f'The severity could not be calculated: {exc}')
+                ui.error('The burn severity could not be calculated. Check the internet connection and try again; if it keeps failing, use your own Earth Engine project (Earth Engine account, above).', exc)
                 return
             storage.save(pr)
             st.rerun()
@@ -408,7 +431,7 @@ def overlay_map(layers, perimeter_file: str | None, height: int = 480):
     from streamlit_folium import st_folium
     bounds = layers[0][2]
     centre = [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2]
-    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery')
+    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery', scrollWheelZoom=False)
     for name, uri, b in layers:
         folium.raster_layers.ImageOverlay(uri, b, name=name, opacity=0.9).add_to(m)
     if perimeter_file and Path(perimeter_file).exists():
@@ -464,7 +487,7 @@ def mask_step(pr: P.Project):
             try:
                 cols = geotiff.polygon_columns(pr.mask_file)
             except Exception as exc:                     # noqa: BLE001
-                st.error(f'The layer could not be read: {exc}')
+                ui.error('The layer could not be read. Check that it is a polygon layer with a coordinate system.', exc)
                 return
             options = [''] + cols
             col = st.selectbox(
@@ -492,7 +515,10 @@ def mask_step(pr: P.Project):
                         column=wanted['column'],
                         progress=lambda f, t: bar.progress(min(f, 1.0), t))
             except Exception as exc:                     # noqa: BLE001
-                st.error(f'The land-cover map could not be loaded: {exc}')
+                if isinstance(exc, (ValueError, RuntimeError)):
+                    st.error(str(exc))
+                else:
+                    ui.error('The land-cover map could not be loaded.', exc)
                 return
             pr.mask_classes = []
             storage.save(pr)
@@ -596,7 +622,7 @@ def hft_step(pr: P.Project):
     ok, msg = st.session_state.engine_ok
     if not ok:
         st.error(msg)
-        if st.button('Look again'):
+        if st.button('Check again'):
             del st.session_state['engine_ok']
             st.rerun()
         return
@@ -624,7 +650,9 @@ def hft_step(pr: P.Project):
         progress()
         return
     if s.get('state') == 'failed':
-        st.error(f"The engine stopped: {s.get('error', 'unknown error')}")
+        st.error('The HFT engine stopped before finishing. Its messages (below) say why; press the button again to retry.')
+        with st.expander('Technical details'):
+            st.code(s.get('error', 'unknown error'), language=None)
         with st.expander('Engine messages', expanded=True):
             st.code(hft_engine.log_tail(folder, 30) or '…', language=None)
 
@@ -634,11 +662,11 @@ def hft_step(pr: P.Project):
         if c1.button('Calculate the HFTs', type='primary', help=HELP['hft_time']):
             hft_engine.launch(folder, 'vars,hft')
             st.rerun()
-        if s.get('vars_done') and c2.button('Run only the HFT model (variables already done)'):
+        if s.get('vars_done') and c2.button('Run only the HFT model (variables already calculated)'):
             hft_engine.launch(folder, 'hft')
             st.rerun()
-        st.caption('About 2-3 hours for a fire like Los Guájares; the HFT model itself, a few '
-                   'minutes.', help=HELP['hft_time'])
+        st.caption('About 1 hour for a fire like Los Guájares, depending on the connection; the '
+                   'HFT model itself, a few minutes.', help=HELP['hft_time'])
         return
 
     if hft.shape != arrays['cls'].shape:
@@ -653,7 +681,7 @@ def hft_step(pr: P.Project):
             (f"{sum(r['burned_high_ha'] for r in rows):,.1f}", 'ha for burned plots',
              'high severity, window burned, > 20 m from the edge'),
             (f"{sum(r['control_ha'] for r in rows):,.1f}", 'ha for control plots',
-             f'window unburned, {P.EDGE_MIN_DIST_M}-{P.PLOT_BUFFER_M} m outside'),
+             f'window unburned, {P.EDGE_MIN_DIST_M}–{P.PLOT_BUFFER_M} m outside'),
         ])
         st.markdown('#### Where plots can go', help=HELP['hft_candidates'])
         st.dataframe([{'HFT': r['HFT'], 'Area (ha)': round(r['area_ha']),
@@ -700,7 +728,7 @@ def plots_map(result, info, hft, summary, perimeter_file):
         colours[int(k)] = (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), 120)
     uri, bounds = sev.overlay_png(hft, grid, colours=colours)
     centre = [(bounds[0][0] + bounds[1][0]) / 2, (bounds[0][1] + bounds[1][1]) / 2]
-    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery')
+    m = folium.Map(location=centre, zoom_start=12, tiles='Esri.WorldImagery', scrollWheelZoom=False)
     folium.raster_layers.ImageOverlay(uri, bounds, name='HFTs', opacity=0.7, show=False).add_to(m)
     if perimeter_file and Path(perimeter_file).exists():
         import geopandas as gpd
@@ -715,19 +743,24 @@ def plots_map(result, info, hft, summary, perimeter_file):
             folium.PolyLine([[q['lat'], q['lon']] for q in members], color='#FFFFFF', weight=1.2,
                             opacity=0.8, dash_array='4 4').add_to(pairs)
     for p in result['plots']:
-        colour = ui.UGR_RED if p['role'] == 'burned' else '#1A9850'
         tip = (f"<b>{p['code']}</b>{' (reserve)' if p['reserve'] else ''}<br>HFT {p['hft']} · "
                f"{p['elevation_m']:.0f} m · {p['slope_deg']:.0f}° · aspect {p['aspect_deg']:.0f}°<br>"
                f"{p['lat']:.6f}, {p['lon']:.6f}")
-        folium.CircleMarker([p['lat'], p['lon']], radius=6 if not p['reserve'] else 5, color='#FFFFFF',
-                            weight=1.5, fill=True, fill_color=colour,
-                            fill_opacity=0.35 if p['reserve'] else 1.0, tooltip=tip).add_to(pairs)
+        opacity = 0.35 if p['reserve'] else 1.0
+        if p['role'] == 'burned':                 # red triangle
+            folium.RegularPolygonMarker([p['lat'], p['lon']], number_of_sides=3, rotation=30,
+                                        radius=8 if not p['reserve'] else 7, color='#FFFFFF', weight=1.5,
+                                        fill=True, fill_color=ui.UGR_RED, fill_opacity=opacity,
+                                        tooltip=tip).add_to(pairs)
+        else:                                     # blue circle
+            folium.CircleMarker([p['lat'], p['lon']], radius=6 if not p['reserve'] else 5, color='#FFFFFF',
+                                weight=1.5, fill=True, fill_color=ui.CONTROL_BLUE, fill_opacity=opacity,
+                                tooltip=tip).add_to(pairs)
     folium.LayerControl(collapsed=False).add_to(m)
     m.fit_bounds(bounds)
-    st.markdown(f'<span class="ft-legend"><span style="background:{ui.UGR_RED}"></span>Burned plot'
-                '<span style="background:#1A9850"></span>Control plot'
-                '<span style="background:#1A9850;opacity:.35"></span>Reserve · dashed line: pair</span>',
-                unsafe_allow_html=True)
+    st.markdown(f'<span class="ft-legend"><b style="color:{ui.UGR_RED}">▲</b> Burned plot &nbsp; '
+                f'<b style="color:{ui.CONTROL_BLUE}">●</b> Control plot &nbsp; pale: reserve &nbsp; '
+                'dashed line: pair</span>', unsafe_allow_html=True)
     st_folium(m, height=560, width='stretch', returned_objects=[])
 
 
@@ -755,6 +788,12 @@ def plots_step(pr: P.Project):
     changed = result is not None and any(result['params'].get(k) != v for k, v in wanted.items())
     if changed:
         st.warning('The options above have changed since the plots were placed. Place them again.')
+    inputs = [folder / 'hft' / 'hft.json', folder / 'mask.json', folder / 'severity.json']
+    if result is not None and not changed and any(
+            f.exists() and f.stat().st_mtime > (folder / 'plots.json').stat().st_mtime for f in inputs):
+        changed = True
+        st.warning('The severity, the mask or the HFTs have changed since the plots were placed. '
+                   'Place them again.')
     label = 'Place the plots' if result is None else 'Place the plots again'
     if st.button(label, type='primary' if result is None or changed else 'secondary',
                  help=HELP['pairing']):
@@ -767,7 +806,7 @@ def plots_step(pr: P.Project):
                 topo.compute(summary['grid'], pr.fire_start, folder,
                              progress=lambda f, txt: bar.progress(min(f, 1.0), txt))
             except Exception as exc:                     # noqa: BLE001
-                st.error(f'The topography could not be downloaded: {exc}')
+                ui.error('The elevation and slope could not be downloaded from Earth Engine. Check the internet connection and try again.', exc)
                 return
             tinfo, t = topo.load(folder)
         with st.spinner('Placing the plots…'):
@@ -812,7 +851,7 @@ def plots_step(pr: P.Project):
     plots_map(result, hinfo, hft, summary, pr.perimeter_file)
     st.markdown('#### The plots', help=HELP['plot_code'])
     st.dataframe([{
-        'Code': p['code'], 'Role': p['role'] + (' (reserve)' if p['reserve'] else ''), 'HFT': p['hft'],
+        'Code': p['code'], 'Role': p['role'].capitalize() + (' (reserve)' if p['reserve'] else ''), 'HFT': p['hft'],
         'Latitude': p['lat'], 'Longitude': p['lon'], f"X (EPSG:{p['epsg']})": p['x'],
         f"Y (EPSG:{p['epsg']})": p['y'], 'RBR': p['rbr'], 'Elevation (m)': p['elevation_m'],
         'Slope (°)': p['slope_deg'], 'Aspect (°)': p['aspect_deg'],
@@ -837,7 +876,7 @@ with st.sidebar:
             name = label.split('·', 1)[1].strip()
             if st.session_state.step == key:
                 icon = ':material/radio_button_checked:'
-            elif key in pr.steps_done:
+            elif step_done(pr, key):
                 icon = ':material/check_circle:'
             else:
                 icon = ':material/radio_button_unchecked:'
@@ -863,7 +902,7 @@ with st.sidebar:
             st.session_state.project = P.Project()
             go('fire')
             st.rerun()
-    st.caption(f'Protocol {P.PROTOCOL_VERSION}', help=HELP['protocol'])
+    st.caption(f'Version {__version__} · protocol {P.PROTOCOL_VERSION}', help=HELP['protocol'])
 
 
 # ---------------------------------------------------------------- header
@@ -879,72 +918,91 @@ if step == 'fire':
     st.markdown('Paired sampling plots inside and outside a burned area, matched by Habitat '
                 'Functional Type (HFT), with the burned plots at high severity, to monitor '
                 'post-fire recovery in the field and with Sentinel-2.', help=HELP['app'])
-    c1, c2, c3 = st.columns([3, 2, 1])
-    pr.fire_name = c1.text_input('Fire name', pr.fire_name, placeholder='Los Guájares',
-                                 help=HELP['fire_name'])
+    # name, country and year make the fire code and its folder: once there are results
+    # they cannot change (the results would stay in the folder of the old code)
+    locked = bool(pr.fire_name) and (storage.data_dir() / pr.code / 'severity.json').exists()
+    old_code = pr.code if pr.fire_name else None
+    c1, c2 = st.columns([3, 2])
+    pr.fire_name = c1.text_input('Fire name', pr.fire_name, placeholder='e.g. Los Guájares',
+                                 help=HELP['fire_name'], disabled=locked).strip()
     codes = list(COUNTRIES)
     pr.country = c2.selectbox('Country', codes,
                               index=codes.index(pr.country) if pr.country in codes else 0,
                               format_func=lambda c: f'{COUNTRIES[c]} ({c})',
-                              help=HELP['country'])
-    pr.year = int(c3.number_input('Year', 1985, dt.date.today().year, pr.year,
-                                  help=HELP['year']))
+                              help=HELP['country'], disabled=locked)
 
     d1, d2 = st.columns(2)
-    start = d1.date_input('Fire start', dt.date.fromisoformat(pr.fire_start)
-                          if pr.fire_start else dt.date(pr.year, 7, 1),
-                          help=HELP['fire_start'])
-    end = d2.date_input('Fire controlled on', dt.date.fromisoformat(pr.fire_end)
-                        if pr.fire_end else start, help=HELP['fire_end'])
-    pr.fire_start, pr.fire_end = start.isoformat(), max(end, start).isoformat()
+    today = dt.date.today()
+    start = d1.date_input('Fire start', dt.date.fromisoformat(pr.fire_start) if pr.fire_start else None,
+                          min_value=dt.date(2016, 1, 1), max_value=today, help=HELP['fire_start'],
+                          disabled=locked)
+    end = d2.date_input('Fire controlled on', dt.date.fromisoformat(pr.fire_end) if pr.fire_end else None,
+                        min_value=dt.date(2016, 1, 1), max_value=today, help=HELP['fire_end'])
+    if start is not None:
+        if end is not None and end < start:
+            st.error('The fire cannot be controlled before it started: check the dates.')
+            end = start
+        pr.fire_start, pr.fire_end = start.isoformat(), (end or start).isoformat()
+        pr.year = start.year
+    if locked:
+        st.caption(f'Fire code **{pr.code}**. The name, country and start date are locked because this '
+                   'fire already has results; to use other ones, create a new fire (Your fires → New fire).',
+                   help=HELP['fire_code'])
+    elif pr.fire_name and start is not None:
+        st.caption(f'Fire code: **{pr.code}**', help=HELP['fire_code'])
+        new_dir = storage.data_dir() / pr.code
+        if old_code and old_code != pr.code and (storage.data_dir() / old_code).exists() \
+                and not new_dir.exists():
+            # the name (or country, or year) changed before any result: the folder follows it
+            storage.rename_fire(pr, old_code)
 
-    pre = (start + dt.timedelta(P.PRE_WINDOW_DAYS[0]), start + dt.timedelta(P.PRE_WINDOW_DAYS[1]))
-    post = (max(end, start) + dt.timedelta(P.POST_WINDOW_DAYS[0]),
-            max(end, start) + dt.timedelta(P.POST_WINDOW_DAYS[1]))
-    st.caption(f'Sentinel-2 images: before the fire {pre[0]} → {pre[1]}; '
-               f'after the fire {post[0]} → {post[1]} (fixed by the protocol).',
-               help=HELP['windows'])
+    if start is not None:
+        pre_ = (start + dt.timedelta(P.PRE_WINDOW_DAYS[0]), start + dt.timedelta(P.PRE_WINDOW_DAYS[1]))
+        stop = end or start
+        post = (stop + dt.timedelta(P.POST_WINDOW_DAYS[0]), stop + dt.timedelta(P.POST_WINDOW_DAYS[1]))
+        st.caption(f'Sentinel-2 images: before the fire {pre_[0]} → {pre_[1]}; '
+                   f'after the fire {post[0]} → {post[1]} (set by the protocol).',
+                   help=HELP['windows'])
 
     st.markdown('**Fire perimeter**', help=HELP['perimeter'])
-    src = st.radio('Perimeter', ['upload', 'monitoreo'], horizontal=True,
-                   index=0 if pr.perimeter_source == 'upload' else 1,
-                   format_func={'upload': 'Upload my perimeter',
-                                'monitoreo': 'Map it from Sentinel-2 (MonitorEO)'}.get,
-                   label_visibility='collapsed')
-    pr.perimeter_source = src
-    if src == 'upload':
-        up = st.file_uploader('GeoJSON, GeoPackage, KML or zipped shapefile',
-                              type=['geojson', 'json', 'gpkg', 'kml', 'zip'],
-                              help=HELP['perimeter_upload'])
-        if up is not None and pr.fire_name:
-            dest = storage.fire_dir(pr) / f'perimeter_{up.name}'
+    pr.perimeter_source = 'upload'
+    up = st.file_uploader('GeoJSON, GeoPackage, KML or zipped shapefile',
+                          type=['geojson', 'json', 'gpkg', 'kml', 'zip'],
+                          help=HELP['perimeter_upload'])
+    ready = bool(pr.fire_name) and bool(pr.fire_start)
+    if up is not None and ready:
+        dest = storage.fire_dir(pr) / f'perimeter_{up.name}'
+        if not dest.exists() or dest.stat().st_size != up.size:
             dest.write_bytes(up.getvalue())
-            pr.perimeter_file = str(dest)
-        if pr.perimeter_file and Path(pr.perimeter_file).exists():
-            try:
-                import folium
-                import geopandas as gpd
-                from streamlit_folium import st_folium
-                g = gpd.read_file(pr.perimeter_file).to_crs(4326)
-                ha = g.to_crs(g.estimate_utm_crs()).area.sum() / 1e4
-                st.success(f'Perimeter: {Path(pr.perimeter_file).name} · {ha:,.0f} ha')
-                b = g.total_bounds
-                m = folium.Map(tiles='Esri.WorldImagery')
-                folium.GeoJson(g, style_function=lambda _: {
-                    'color': '#FF5722', 'weight': 2, 'fillOpacity': 0.1}).add_to(m)
-                m.fit_bounds([[b[1], b[0]], [b[3], b[2]]])
-                st_folium(m, height=420, width='stretch', returned_objects=[])
-            except Exception as exc:                  # noqa: BLE001
-                st.error(f'The perimeter could not be read: {exc}')
-        elif up is not None:
-            st.warning('Enter the fire name first.')
-    else:
-        st.caption('About MonitorEO', help=HELP['monitoreo'])
-        soon('The app will map the burned area from Sentinel-2 images taken before and '
-             'after the fire (as MonitorEO does), and you will be able to check it on '
-             'the map.')
+        pr.perimeter_file = str(dest)
+    elif up is not None:
+        st.warning('Enter the fire name and the start date first.')
+    if pr.perimeter_file and Path(pr.perimeter_file).exists():
+        try:
+            import folium
+            import geopandas as gpd
+            from streamlit_folium import st_folium
+            g = gpd.read_file(pr.perimeter_file).to_crs(4326)
+            ha = g.to_crs(g.estimate_utm_crs()).area.sum() / 1e4
+            st.success(f'Perimeter: {Path(pr.perimeter_file).name} · {ha:,.0f} ha')
+            b = g.total_bounds
+            m = folium.Map(tiles='Esri.WorldImagery', scrollWheelZoom=False)
+            folium.GeoJson(g, style_function=lambda _: {
+                'color': ui.UGR_RED, 'weight': 2, 'fillOpacity': 0.1}).add_to(m)
+            m.fit_bounds([[b[1], b[0]], [b[3], b[2]]])
+            st_folium(m, height=420, width='stretch', returned_objects=[])
+        except Exception as exc:                      # noqa: BLE001
+            ui.error('The perimeter could not be read. Check that it is a polygon layer with a '
+                     'coordinate system.', exc)
 
-    next_button('fire', disabled=not pr.fire_name)
+    if ready:
+        storage.save(pr)                              # every change is kept at once
+    missing = [t for t, ok in (('the fire name', pr.fire_name), ('the start date', pr.fire_start),
+                               ('the perimeter', pr.perimeter_file and Path(pr.perimeter_file).exists()))
+               if not ok]
+    next_button('fire', disabled=bool(missing),
+                why=('To continue, enter ' + ', '.join(missing[:-1]) + (' and ' if len(missing) > 1 else '')
+                     + missing[-1] + '.') if missing else '')
 
 
 # ---------------------------------------------------------------- 2 severity
@@ -998,7 +1056,10 @@ elif step == 'hft':
                 '- **Climate**: air temperature (mean and seasonal variation, CHELSA) and annual '
                 'precipitation (CHELSA, refined with altitude)\n'
                 '- **Topography**: slope and topographic wetness index (TWI)')
-    st.caption(f'Engine: {P.EHABPY_REPO} @ {P.EHABPY_COMMIT}', help=HELP['engine'])
+    _hinfo = hft_engine.results(storage.data_dir() / pr.code)[0] if pr.fire_name else None
+    _v = (_hinfo or {}).get('ehabpy_version')
+    st.caption(f'Engine: eHabitat+ {_v}' if _v else 'Engine: eHabitat+ (installed with the app)',
+               help=HELP['engine'])
     hft_step(pr)
     next_button('hft', disabled=hft_engine.results(storage.fire_dir(pr))[0] is None
                 if pr.fire_name else True)
