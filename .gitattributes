@@ -1,0 +1,3 @@
+# The engine scripts run in Linux/WSL: always LF line endings
+*.sh text eol=lf
+engine/** text=auto eol=lf

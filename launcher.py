@@ -43,12 +43,12 @@ APP_MARKER = 'FIRETRAN Plot Finder'   # text app.py writes; --test-window looks 
 _PAGE = """<!doctype html><html lang="en"><head><meta charset="utf-8">
 <title>{title}</title><style>
 html,body{{height:100%;margin:0}}
-body{{display:flex;align-items:center;justify-content:center;background:#FBF3EC;
-color:#1F1A17;font-family:"Segoe UI",system-ui,-apple-system,sans-serif}}
+body{{display:flex;align-items:center;justify-content:center;background:#F7F5F3;
+color:#231F20;font-family:"Gill Sans","Gill Sans MT","Segoe UI",system-ui,sans-serif}}
 .box{{max-width:34em;padding:2em;text-align:center}}
-h1{{color:#B23A16;font-size:1.6em;margin:0 0 .5em}} p{{line-height:1.5;margin:.4em 0}}
+h1{{color:#231F20;font-family:"Minion Pro",Georgia,serif;font-weight:500;font-size:1.9em;margin:0 0 .4em}} p{{line-height:1.5;margin:.4em 0}}
 .spin{{width:2.2em;height:2.2em;margin:1.4em auto 0;border-radius:50%;
-border:.3em solid #F2C9B3;border-top-color:#B23A16;animation:s 1s linear infinite}}
+border:.3em solid #F7E4E5;border-top-color:#CB2A31;animation:s 1s linear infinite}}
 @keyframes s{{to{{transform:rotate(360deg)}}}}
 </style></head><body><div class="box">{body}</div></body></html>"""
 
@@ -166,6 +166,11 @@ def run_streamlit(app_path: Path, port: int):
         'server_maxUploadSize': 200,
         'browser_gatherUsageStats': False,
         'client_toolbarMode': 'viewer',      # no "Deploy" button or developer menu
+        # Universidad de Granada identity (firetran/ui.py)
+        'theme_primaryColor': '#CB2A31',
+        'theme_backgroundColor': '#F7F5F3',
+        'theme_secondaryBackgroundColor': '#FFFFFF',
+        'theme_textColor': '#231F20',
     }
     from streamlit import config as st_config
     from streamlit.web import bootstrap

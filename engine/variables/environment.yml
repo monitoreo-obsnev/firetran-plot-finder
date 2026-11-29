@@ -1,0 +1,11 @@
+# Entorno conda alternativo al Python de QGIS:  conda env create -f environment.yml  ->  conda activate ehvars
+# (el TWI necesita además GRASS 8.4; viene con QGIS)
+name: ehvars
+channels: [conda-forge]
+dependencies:
+  - python=3.12
+  - gdal>=3.8
+  - numpy
+  - scipy
+  - matplotlib
+  - pyyaml

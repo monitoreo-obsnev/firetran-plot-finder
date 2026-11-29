@@ -41,4 +41,24 @@ Each fire is kept in `~/FIRETRAN/<fire code>/`.
   without GDAL, including LZW; or polygons), CORINE (last edition before the fire)
   or ESA WorldCover; the user ticks the classes and the mask updates instantly.
   Saved as `mask.npz` and `mask.json`.
-- Steps 4–6 (HFTs, plots, export): interface only; the calculations are next.
+- Step 4 (HFTs): engine built, being tested. `engine/run_fire.sh` computes the 14
+  variables of the Los Guájares pilot with `engine/variables` (EVI, NDWI and albedo
+  EFAs from Sentinel-2, CHELSA temperature and precipitation, slope, TWI; 2–3 h per
+  fire), applies the mask of step 3 and runs the HFT model of eHabitat+ (minutes). It
+  needs GDAL, GRASS GIS and R (the eHabitat+ environment): in WSL (Ubuntu) on Windows,
+  directly on macOS and Linux. With the pilot's own variables and SIOSE mask it gives
+  the pilot's 11 HFTs at the suggested p25 cut (threshold 0.5).
+- Steps 5–6 (plots, export): interface only; the calculations are next.
+
+## Design and credits
+
+Visual identity of the Universidad de Granada ("editorial" design, `firetran/ui.py`;
+demos in `design/demos`). Developed at the Universidad de Granada within:
+
+- **FireTran** – Transforming Forest Management by Assessing Post-FIRE TRAjectories through
+  a Distributed Scientific Network. VELUX Stiftung, Forestry call, ref. 2540 (2026–2030).
+  PI: Alexandro B. Leverkus; co-PI: Carl Beierkuhnlein.
+- **EVEREST** – Essential variables for the remote characterisation and monitoring of
+  mountain ecosystems along a biogeographic gradient: from data to decision-making.
+  Project PID2023-151939OB-I00 funded by MICIU/AEI/10.13039/501100011033 and co-funded by
+  the European Union. PI: Javier Martínez López; co-PI: Domingo Alcaraz Segura.

@@ -55,7 +55,10 @@ def grid_for(perimeter_wgs84) -> dict:
     c = perimeter_wgs84.centroid
     epsg = utm_epsg(c.x, c.y)
     to_utm = Transformer.from_crs(4326, epsg, always_xy=True).transform
-    minx, miny, maxx, maxy = transform(to_utm, perimeter_wgs84).bounds
+    # rounded to the mm: the round trip UTM -> lon/lat -> UTM leaves differences of a
+    # fraction of a mm that would move a floor/ceil by a whole pixel (the variables of
+    # engine/variables compute the same grid from the perimeter in UTM)
+    minx, miny, maxx, maxy = (round(v, 3) for v in transform(to_utm, perimeter_wgs84).bounds)
     b, s = P.STUDY_BUFFER_M, P.PIXEL_SIZE_M
     x0 = math.floor((minx - b) / s) * s
     y1 = math.ceil((maxy + b) / s) * s

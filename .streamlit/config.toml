@@ -1,8 +1,9 @@
 [theme]
-primaryColor = "#B23A16"
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#FBF3EC"
-textColor = "#1F1A17"
+# Universidad de Granada identity, "editorial" design (see firetran/ui.py)
+primaryColor = "#CB2A31"
+backgroundColor = "#F7F5F3"
+secondaryBackgroundColor = "#FFFFFF"
+textColor = "#231F20"
 font = "sans serif"
 
 [server]

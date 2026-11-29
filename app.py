@@ -20,11 +20,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from firetran import __version__                      # noqa: E402
 from firetran import protocol as P                     # noqa: E402
+from firetran import engine as hft_engine              # noqa: E402
 from firetran import gee                               # noqa: E402
 from firetran import geotiff                           # noqa: E402
 from firetran import landcover as lc                   # noqa: E402
 from firetran import severity as sev                   # noqa: E402
 from firetran import storage                           # noqa: E402
+from firetran import ui                                # noqa: E402
 
 st.set_page_config(page_title='FIRETRAN Plot Finder', page_icon='🔥', layout='wide')
 
@@ -125,6 +127,22 @@ HELP = {
         'of Granada), which gives each computer some free hours of calculation per month. '
         'If you have your own Google Cloud project registered in Earth Engine, you can '
         'use it instead.'),
+    'hft_variables': (
+        'The same 14 variables as the Los Guájares pilot (Granada, 2022), so that the HFTs '
+        'of every site of the network are built in the same way. The Sentinel-2 variables '
+        'use the 4 calendar years before the fire, in 16-day composites without clouds, '
+        'snow or badly lit slopes. CHELSA monthly temperature ends in 2019, so for recent '
+        'fires it is 2018-2019.'),
+    'hft_time': (
+        'Most of the time goes into reading every Sentinel-2 image of 4 years (about 50 '
+        'per year, 7 bands each) from Amazon Web Services: about 2-3 hours for a fire like '
+        'Los Guájares (200 km² with the 2 km around it), less with a good connection. The '
+        'HFT model itself takes a few minutes. The engine keeps running if you close the '
+        'app; open it again to see the result.'),
+    'hft_candidates': (
+        'For each HFT: hectares of high severity inside the mask, inside the fire (where '
+        'burned plots can go), and hectares unburned inside the mask, more than 200 m '
+        'outside the fire (where control plots can go). An HFT needs both to get pairs.'),
     'mask': (
         'A map of which pixels are the vegetation you want to study (for example, '
         'forest and shrubland). Plots are only placed inside it, so they do not fall '
@@ -211,12 +229,7 @@ HELP = {
         'by the network.'),
 }
 
-st.markdown("""<style>
-.block-container{padding-top:1.6rem}
-.ft-title{font-size:1.9rem;font-weight:700;color:#B23A16;margin:0}
-.ft-soon{border-left:4px solid #E0A458;background:#FFF6E8;padding:.7rem 1rem;
-  border-radius:4px;margin:.6rem 0}
-</style>""", unsafe_allow_html=True)
+ui.apply_style()
 
 
 # ---------------------------------------------------------------- state
@@ -330,7 +343,17 @@ def severity_step(pr: P.Project):
         st.caption('It takes a few minutes (about 3 for a fire of 5,000 ha).')
         return
 
-    st.markdown('**Result**')
+    evaluated = sum(v for k, v in summary['inside_ha'].items() if k != 'Not evaluated')
+    imgs = summary['images']
+    ui.kpis([
+        (f"{summary['inside_ha']['High']:,.0f}", 'ha of high severity',
+         f"{summary['inside_ha']['High'] / evaluated:.0%} of the evaluated area" if evaluated else '', True),
+        (f"{evaluated:,.0f}", 'ha evaluated', f"of {summary['perimeter_ha']:,.0f} ha burned"),
+        (f"{summary['outside_ha']['Unburned']:,.0f}", 'ha unburned outside',
+         f'up to {P.STUDY_BUFFER_M / 1000:g} km from the fire'),
+        (f"{len(imgs['pre'])} + {len(imgs['post'])}", 'Sentinel-2 images', 'before + after the fire'),
+    ])
+    st.markdown('#### Hectares per class')
     rows = ['High', 'Moderate', 'Low', 'Unburned', 'Not evaluated']
     st.table({
         'Class': rows,
@@ -338,13 +361,11 @@ def severity_step(pr: P.Project):
         f'Outside, up to {P.STUDY_BUFFER_M / 1000:g} km (ha)':
             [f"{summary['outside_ha'][r]:,.0f}" for r in rows],
     })
-    evaluated = sum(v for k, v in summary['inside_ha'].items() if k != 'Not evaluated')
     if evaluated:
         st.caption(f"High severity: {summary['inside_ha']['High'] / evaluated:.0%} of the "
                    f"evaluated area inside the perimeter "
                    f"({evaluated:,.0f} of {summary['perimeter_ha']:,.0f} ha).",
                    help=HELP['not_evaluated'])
-    imgs = summary['images']
     st.caption(f"Images: {len(imgs['pre'])} before the fire ({imgs['pre'][0]} → "
                f"{imgs['pre'][-1]}), {len(imgs['post'])} after ({imgs['post'][0]} → "
                f"{imgs['post'][-1]}).", help=HELP['composite'])
@@ -476,7 +497,13 @@ def mask_step(pr: P.Project):
         lc.save_mask(folder, mask, info, chosen, s)
         storage.save(pr)
 
-    st.markdown('**Result**')
+    ui.kpis([
+        (f"{s['mask_inside_ha']:,.0f}", 'ha of vegetation to study', f"of {s['perimeter_ha']:,.0f} ha burned"),
+        (f"{s['high_in_mask_ha']:,.0f}", 'ha of high severity in the mask',
+         f"of {s['high_ha']:,.0f} ha of high severity", True),
+        (f"{s['unburned_outside_in_mask_ha']:,.0f}", 'ha unburned in the mask, outside',
+         f"of {s['unburned_outside_ha']:,.0f} ha unburned"),
+    ])
     st.table({
         '': ['Vegetation to study (mask)', 'High severity', 'Unburned'],
         'Inside the perimeter (ha)': [
@@ -501,53 +528,186 @@ def mask_step(pr: P.Project):
                 pr.perimeter_file)
 
 
+def hft_candidates(hft, arrays, mask, res):
+    """Per HFT: ha of high severity in the mask inside the fire, and ha unburned in the
+    mask more than CONTROL_MIN_DIST m outside the perimeter."""
+    from scipy import ndimage
+    inside = arrays['inside']
+    dist_out = ndimage.distance_transform_edt(~inside) * res
+    ha = res * res / 1e4
+    burned = (arrays['cls'] == 4) & mask & inside
+    control = (arrays['cls'] == 1) & mask & ~inside & (dist_out > P.CONTROL_MIN_DIST_FROM_PERIMETER_M)
+    rows = []
+    for k in range(1, int(hft.max()) + 1):
+        h = hft == k
+        rows.append({'HFT': k, 'area_ha': (h.sum()) * ha, 'inside_ha': (h & inside).sum() * ha,
+                     'burned_high_ha': (h & burned).sum() * ha, 'control_ha': (h & control).sum() * ha})
+    return rows
+
+
+def hft_step(pr: P.Project):
+    if not pr.fire_name:
+        st.warning('Enter the fire in step 1 first.')
+        return
+    folder = storage.fire_dir(pr)
+    summary, arrays = sev.load(folder)
+    minfo, mask = lc.load_mask(folder)
+    if summary is None or minfo is None:
+        st.warning('Calculate the burn severity (step 2) and create the mask (step 3) first.')
+        return
+    if 'engine_ok' not in st.session_state:
+        with st.spinner('Looking for the HFT engine…'):
+            st.session_state.engine_ok = hft_engine.check()
+    ok, msg = st.session_state.engine_ok
+    if not ok:
+        st.error(msg)
+        if st.button('Look again'):
+            del st.session_state['engine_ok']
+            st.rerun()
+        return
+
+    @st.fragment(run_every=15)
+    def progress():
+        s = hft_engine.status(folder)
+        state = s.get('state')
+        if state in ('starting', 'running'):
+            what = {'vars': 'Calculating the 14 variables', 'hft': 'Running the HFT model'}.get(
+                s.get('step'), 'Starting')
+            st.info(f"**{what}** · {s.get('detail', '')} · last update {s.get('updated', '—')[11:19]}",
+                    icon='⏳')
+            st.caption('You can close the app: the engine keeps running.', help=HELP['hft_time'])
+            with st.expander('Engine messages'):
+                st.code(hft_engine.log_tail(folder) or '…', language=None)
+        elif state == 'done' and st.session_state.get('hft_was_running'):
+            st.session_state.hft_was_running = False
+            st.rerun(scope='app')
+        if state in ('starting', 'running'):
+            st.session_state.hft_was_running = True
+
+    s = hft_engine.status(folder)
+    if s.get('state') in ('starting', 'running'):
+        progress()
+        return
+    if s.get('state') == 'failed':
+        st.error(f"The engine stopped: {s.get('error', 'unknown error')}")
+        with st.expander('Engine messages', expanded=True):
+            st.code(hft_engine.log_tail(folder, 30) or '…', language=None)
+
+    info, hft = hft_engine.results(folder)
+    c1, c2 = st.columns(2)
+    if info is None:
+        if c1.button('Calculate the HFTs', type='primary', help=HELP['hft_time']):
+            hft_engine.launch(folder, 'vars,hft')
+            st.rerun()
+        if s.get('vars_done') and c2.button('Run only the HFT model (variables already done)'):
+            hft_engine.launch(folder, 'hft')
+            st.rerun()
+        st.caption('About 2-3 hours for a fire like Los Guájares; the HFT model itself, a few '
+                   'minutes.', help=HELP['hft_time'])
+        return
+
+    if hft.shape != arrays['cls'].shape:
+        st.warning('The HFTs were calculated on another grid (the severity was recalculated '
+                   'later). Run the HFT model again.')
+    else:
+        rows = hft_candidates(hft, arrays, mask, summary['grid']['res'])
+        with_pairs = sum(1 for r in rows if r['burned_high_ha'] >= 1 and r['control_ha'] >= 1)
+        ui.kpis([
+            (info['n_hft'], 'HFTs', f"threshold {info['threshold']} · cut {info['cut']} (suggested)"),
+            (with_pairs, 'HFTs with burned and control area', 'can get pairs of plots', True),
+            (f"{sum(r['burned_high_ha'] for r in rows):,.0f}", 'ha of high severity with an HFT',
+             'inside the fire, in the mask'),
+            (f"{sum(r['control_ha'] for r in rows):,.0f}", 'ha for control plots',
+             f'unburned, > {P.CONTROL_MIN_DIST_FROM_PERIMETER_M} m outside'),
+        ])
+        st.markdown('#### Where plots can go', help=HELP['hft'])
+        st.dataframe([{'HFT': r['HFT'], 'Area (ha)': round(r['area_ha']),
+                       'Inside the fire (ha)': round(r['inside_ha']),
+                       'High severity, in the mask (ha)': round(r['burned_high_ha']),
+                       f'Unburned > {P.CONTROL_MIN_DIST_FROM_PERIMETER_M} m outside (ha)':
+                           round(r['control_ha'])} for r in rows],
+                     hide_index=True, width='stretch')
+        st.caption('An HFT needs both high severity inside and unburned area outside to get '
+                   'pairs of plots.', help=HELP['hft_candidates'])
+        colours = {}
+        for k, c in info.get('colours', {}).items():
+            c = c.lstrip('#')
+            colours[int(k)] = (int(c[0:2], 16), int(c[2:4], 16), int(c[4:6], 16), 200)
+        uri, bounds = sev.overlay_png(hft, summary['grid'], colours=colours)
+        suri, _ = sev.overlay_png(arrays['cls'], summary['grid'])
+        legend = ''.join(
+            f'<span style="display:inline-block;width:.9em;height:.9em;margin:0 .3em 0 .8em;'
+            f'background:{c}"></span>{k}' for k, c in sorted(info.get('colours', {}).items(),
+                                                             key=lambda kv: int(kv[0])))
+        st.markdown('HFT ' + legend, unsafe_allow_html=True)
+        overlay_map([('Burn severity (RBR)', suri, bounds), ('HFTs', uri, bounds)],
+                    pr.perimeter_file)
+        heat = sorted((folder / 'hft').glob('heatmap_*.png'))
+        if heat:
+            with st.expander('Profile of each HFT (heat map of eHabitat+)'):
+                st.image(str(heat[0]), width='stretch')
+    with st.expander('Calculate again'):
+        a, b = st.columns(2)
+        if a.button('Only the HFT model'):
+            hft_engine.launch(folder, 'hft')
+            st.rerun()
+        if b.button('Variables and HFT model'):
+            hft_engine.launch(folder, 'vars,hft')
+            st.rerun()
+
+
 # ---------------------------------------------------------------- sidebar
 with st.sidebar:
-    st.markdown('### 🔥 FIRETRAN')
-    st.caption(f'Plot Finder {__version__} · protocol {P.PROTOCOL_VERSION}',
-               help=HELP['protocol'])
-
-    saved = storage.list_projects()
-    if saved:
-        names = ['—'] + [p.parent.name for p in saved]
-        pick = st.selectbox('Open a saved fire', names, key='open_pick')
-        if pick != '—' and st.button('Open'):
-            st.session_state.project = storage.load(storage.data_dir() / pick / 'project.json')
-            go('fire')
-            st.rerun()
-    if st.button('New fire'):
-        st.session_state.project = P.Project()
-        go('fire')
-        st.rerun()
-
-    st.divider()
+    ui.sidebar_brand(__version__, P.PROTOCOL_VERSION)
     pr = project()
     st.session_state.setdefault('step', 'fire')
-    for key, label in STEPS:
-        tick = '✓ ' if key in pr.steps_done else ''
-        if st.button(f'{tick}{label}', key=f'nav_{key}', width='stretch',
-                     type='primary' if st.session_state.step == key else 'secondary'):
-            go(key)
-            st.rerun()
-    st.divider()
+    with st.container(key='stepper'):
+        for key, label in STEPS:
+            name = label.split('·', 1)[1].strip()
+            if st.session_state.step == key:
+                icon = ':material/radio_button_checked:'
+            elif key in pr.steps_done:
+                icon = ':material/check_circle:'
+            else:
+                icon = ':material/radio_button_unchecked:'
+            if st.button(name, key=f'nav_{key}', icon=icon, width='stretch',
+                         type='primary' if st.session_state.step == key else 'secondary'):
+                go(key)
+                st.rerun()
+    st.write('')
     if pr.fire_name:
-        st.caption(f'Fire code: **{pr.code}**', help=HELP['fire_code'])
-        st.caption(f'Folder: {storage.data_dir() / pr.code}')
+        dates = pr.fire_start if pr.fire_start == pr.fire_end else f'{pr.fire_start} → {pr.fire_end}'
+        ui.firebox(pr.code, f'{pr.fire_name}, {COUNTRIES.get(pr.country, pr.country)}', dates,
+                   str(storage.data_dir() / pr.code))
+    with st.expander('Your fires'):
+        saved = storage.list_projects()
+        if saved:
+            names = ['—'] + [p.parent.name for p in saved]
+            pick = st.selectbox('Open a saved fire', names, key='open_pick')
+            if pick != '—' and st.button('Open', width='stretch'):
+                st.session_state.project = storage.load(storage.data_dir() / pick / 'project.json')
+                go('fire')
+                st.rerun()
+        if st.button('New fire', icon=':material/add:', width='stretch'):
+            st.session_state.project = P.Project()
+            go('fire')
+            st.rerun()
+    st.caption(f'Protocol {P.PROTOCOL_VERSION}', help=HELP['protocol'])
 
 
 # ---------------------------------------------------------------- header
-st.markdown('<p class="ft-title">FIRETRAN Plot Finder</p>', unsafe_allow_html=True)
-st.markdown('Paired sampling plots inside and outside a burned area, matched by Habitat '
-            'Functional Type (HFT), with the burned plots at high severity, to monitor '
-            'post-fire recovery in the field and with Sentinel-2.', help=HELP['app'])
-
 step = st.session_state.step
 pr = project()
+_keys = [k for k, _ in STEPS]
+ui.crumb(f'Step {_keys.index(step) + 1} of {len(STEPS)}' + (f' · {pr.code}' if pr.fire_name else ''))
 
 
 # ---------------------------------------------------------------- 1 fire
 if step == 'fire':
-    st.subheader('1 · The fire')
+    st.subheader('The fire')
+    st.markdown('Paired sampling plots inside and outside a burned area, matched by Habitat '
+                'Functional Type (HFT), with the burned plots at high severity, to monitor '
+                'post-fire recovery in the field and with Sentinel-2.', help=HELP['app'])
     c1, c2, c3 = st.columns([3, 2, 1])
     pr.fire_name = c1.text_input('Fire name', pr.fire_name, placeholder='Los Guájares',
                                  help=HELP['fire_name'])
@@ -618,7 +778,7 @@ if step == 'fire':
 
 # ---------------------------------------------------------------- 2 severity
 elif step == 'severity':
-    st.subheader('2 · Burn severity (RBR)', help=HELP['rbr'])
+    st.subheader('Burn severity (RBR)', help=HELP['rbr'])
     st.markdown(
         'Severity is measured with the **RBR** index (Relativized Burn Ratio), which '
         'can be compared between fires with different pre-fire vegetation. It is based '
@@ -642,7 +802,7 @@ elif step == 'severity':
 
 # ---------------------------------------------------------------- 3 mask
 elif step == 'mask':
-    st.subheader('3 · Land-cover mask', help=HELP['mask'])
+    st.subheader('Land-cover mask', help=HELP['mask'])
     st.markdown('The mask marks which pixels are the vegetation you want to study (for '
                 'example, forest and shrubland). Plots are only placed inside it. '
                 '**There is no default**: if you have your own map, it is the best '
@@ -654,21 +814,28 @@ elif step == 'mask':
 
 # ---------------------------------------------------------------- 4 HFT
 elif step == 'hft':
-    st.subheader('4 · Habitat Functional Types (HFTs)', help=HELP['hft'])
+    st.subheader('Habitat Functional Types', help=HELP['hft'])
     st.markdown('HFTs divide the area, burned and unburned, into types with similar '
                 'climate, topography and ecosystem functioning. They are calculated '
                 'with the **eHabitat+** method used in the Granada pilot. The settings '
                 'are the same at every site, but the HFTs themselves are specific to '
                 'your fire.', help=HELP['ehabitat'])
+    st.markdown('The 14 variables of the pilot, from the 4 years before the fire:',
+                help=HELP['hft_variables'])
+    st.markdown('- **Vegetation functioning** (Sentinel-2): EVI, NDWI and albedo — mean, '
+                'seasonal variation and day of the maximum\n'
+                '- **Climate**: air temperature (mean and seasonal variation, CHELSA) and annual '
+                'precipitation (CHELSA, refined with altitude)\n'
+                '- **Topography**: slope and topographic wetness index (TWI)')
     st.caption(f'Engine: {P.EHABPY_REPO} @ {P.EHABPY_COMMIT}', help=HELP['engine'])
-    soon('The app will download the input variables, run the HFT model (this can take '
-         'a while) and map the HFTs inside and outside the fire.')
-    next_button('hft')
+    hft_step(pr)
+    next_button('hft', disabled=hft_engine.results(storage.fire_dir(pr))[0] is None
+                if pr.fire_name else True)
 
 
 # ---------------------------------------------------------------- 5 plots
 elif step == 'plots':
-    st.subheader('5 · Plots')
+    st.subheader('Plots')
     st.markdown(f'Each plot is **one Sentinel-2 pixel ({P.PIXEL_SIZE_M} × '
                 f'{P.PIXEL_SIZE_M} m)**.', help=HELP['plot_pixel'])
     st.markdown('Its centre is the centre of a pixel of the Sentinel-2 grid.',
@@ -702,7 +869,7 @@ elif step == 'plots':
 
 # ---------------------------------------------------------------- 6 export
 elif step == 'export':
-    st.subheader('6 · Export')
+    st.subheader('Export')
     st.markdown('Files for fieldwork and for the network:')
     st.markdown('- **GPX** and **KML**, for GPS units and phones', help=HELP['gpx_kml'])
     st.markdown('- **GeoPackage** and **CSV**, with all plots and their attributes',
@@ -714,3 +881,7 @@ elif step == 'export':
     if st.button('Save project', type='primary'):
         path = storage.save(pr)
         st.success(f'Saved: {path}')
+
+
+# ---------------------------------------------------------------- credits (every page)
+ui.credits()
