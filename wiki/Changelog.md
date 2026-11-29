@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 · 29 November 2026
+
+- Maps: each layer in the layer box has an opacity slider (0–100 %), shown while the layer is on,
+  to see the satellite image through severity, the mask or the HFTs.
+
 ## 0.2.2 · 29 November 2026
 
 - New look, less like a generic web app: light sidebar with the six steps numbered (✓ when done),

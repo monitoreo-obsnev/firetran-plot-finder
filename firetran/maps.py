@@ -41,6 +41,16 @@ def _css() -> str:
 .leaflet-control-layers-scrollbar{{overflow:visible!important;padding-right:0!important}}
 .leaflet-control-scale-line{{font:11px {f['sans']};border-color:#231F20;background:rgba(255,255,255,.8)}}
 .leaflet-control-scale-line:nth-child(2){{display:none}}
+.ft-op{{display:flex;align-items:center;gap:7px;margin:0 0 6px 20px}}
+.ft-op input{{-webkit-appearance:none;appearance:none;width:112px;height:14px;margin:0;background:transparent;cursor:pointer}}
+.ft-op input::-webkit-slider-runnable-track{{height:3px;border-radius:2px;
+  background:linear-gradient(to right,{ui.UGR_RED} var(--v,100%),#DDD7D3 var(--v,100%))}}
+.ft-op input::-webkit-slider-thumb{{-webkit-appearance:none;width:12px;height:12px;margin-top:-4.5px;border-radius:50%;
+  background:{ui.UGR_RED};border:2px solid #fff;box-shadow:0 0 0 1px rgba(35,31,32,.25)}}
+.ft-op input::-moz-range-track{{height:3px;border-radius:2px;background:#DDD7D3}}
+.ft-op input::-moz-range-progress{{height:3px;border-radius:2px;background:{ui.UGR_RED}}}
+.ft-op input::-moz-range-thumb{{width:9px;height:9px;border-radius:50%;background:{ui.UGR_RED};border:2px solid #fff}}
+.ft-op span{{font-size:11px;color:#6B6767;min-width:30px;font-variant-numeric:tabular-nums}}
 .ft-mlegend{{position:fixed;left:12px;bottom:40px;z-index:1000;background:rgba(255,255,255,.96);border-radius:12px;
   box-shadow:0 2px 12px rgba(35,31,32,.22);padding:9px 12px 8px;font:12.5px {f['sans']};color:#231F20;max-width:250px;max-height:calc(100% - 120px);overflow:auto}}
 .ft-mlegend .t{{font-weight:600;font-size:11px;letter-spacing:.08em;text-transform:uppercase;color:#6B6767;margin:6px 0 4px}}
@@ -101,10 +111,80 @@ def legend(m, sections, note: str = ''):
     m.get_root().html.add_child(folium.Element(f'<div class="ft-mlegend">{body}</div>'))
 
 
+# Opacity slider under each layer of the layer box (shown while the layer is on). Images take the
+# value as their opacity; lines, points and polygons take it as a factor of their own opacity.
+_OPACITY_JS = """
+{% macro script(this, kwargs) %}
+(function () {
+  var lc = {{ this.control.get_name() }};
+  function setOp(layer, v) {
+    if (layer.eachLayer && !layer.setOpacity) { layer.eachLayer(function (l) { setOp(l, v); }); return; }
+    if (layer.setOpacity) { layer.setOpacity(v); return; }          // images and markers
+    if (layer.setStyle && layer.options) {                           // lines, points, polygons
+      if (layer.ftBase === undefined) layer.ftBase = [layer.options.opacity, layer.options.fillOpacity];
+      layer.setStyle({opacity: layer.ftBase[0] * v, fillOpacity: layer.ftBase[1] * v});
+    }
+  }
+  function start(layer) {
+    if (layer.ftOp !== undefined) return layer.ftOp;
+    if (!layer.eachLayer && layer.setOpacity && layer.options && layer.options.opacity !== undefined) return layer.options.opacity;
+    return 1;
+  }
+  function paint(range, out) {
+    range.style.setProperty('--v', range.value + '%');
+    out.textContent = range.value + '%';
+  }
+  var addItem = lc._addItem;
+  lc._addItem = function (obj) {
+    var label = addItem.call(this, obj);
+    if (!obj.overlay || !label || !label.parentNode) return label;
+    var layer = obj.layer, box = L.DomUtil.create('div', 'ft-op');
+    var range = L.DomUtil.create('input', '', box), out = L.DomUtil.create('span', '', box);
+    range.type = 'range'; range.min = 0; range.max = 100; range.step = 5;
+    range.value = Math.round(start(layer) * 100);
+    range.title = 'Opacity';
+    range.setAttribute('aria-label', 'Opacity of ' + label.textContent.trim());
+    paint(range, out);
+    range.addEventListener('input', function () {
+      layer.ftOp = range.value / 100;
+      setOp(layer, layer.ftOp);
+      paint(range, out);
+    });
+    L.DomEvent.disableClickPropagation(box);
+    L.DomEvent.disableScrollPropagation(box);
+    label.parentNode.insertBefore(box, label.nextSibling);
+    var check = label.querySelector('input');
+    function shown() { box.style.display = check.checked ? '' : 'none'; }
+    check.addEventListener('change', shown);
+    shown();
+    return label;
+  };
+  lc._update();
+})();
+{% endmacro %}
+"""
+
+
+def _opacity_sliders(m, control):
+    from branca.element import MacroElement
+    from jinja2 import Template
+
+    class OpacitySliders(MacroElement):
+        _template = Template(_OPACITY_JS)
+
+        def __init__(self, control):
+            super().__init__()
+            self._name = 'OpacitySliders'
+            self.control = control
+
+    OpacitySliders(control).add_to(m)         # after the layer box, so its variable already exists
+
+
 def show(m, bounds, height=480):
     import folium
     from streamlit_folium import st_folium
-    folium.LayerControl(collapsed=False, position='topright').add_to(m)
+    control = folium.LayerControl(collapsed=False, position='topright').add_to(m)
+    _opacity_sliders(m, control)
     m.fit_bounds(bounds)
     st_folium(m, height=height, width='stretch', returned_objects=[])
 
