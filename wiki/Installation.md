@@ -18,7 +18,7 @@ You also need an internet connection: Sentinel-2, the DEM and the land-cover map
 With Python 3.11 or later:
 
 ```
-git clone https://github.com/Bea-Cazorla/firetran-plot-finder.git
+git clone https://github.com/monitoreo-obsnev/firetran-plot-finder.git
 cd firetran-plot-finder
 python -m venv .venv
 .venv\Scripts\activate            # macOS/Linux: source .venv/bin/activate

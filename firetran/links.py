@@ -19,7 +19,7 @@ import urllib.parse
 
 from . import __date__, __version__
 
-REPO_URL = 'https://github.com/Bea-Cazorla/firetran-plot-finder'
+REPO_URL = 'https://github.com/monitoreo-obsnev/firetran-plot-finder'
 WIKI_URL = REPO_URL + '/blob/main/wiki/Home.md'
 # "MonitorEO4Restoration: suggestions and errors / sugerencias y errores", owned by
 # everest@go.ugr.es (a copy of that of the Borreguiles app, 29-11-2026)

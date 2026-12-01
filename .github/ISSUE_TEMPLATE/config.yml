@@ -1,7 +1,7 @@
 blank_issues_enabled: true
 contact_links:
   - name: Manual
-    url: https://github.com/Bea-Cazorla/firetran-plot-finder/blob/main/wiki/Home.md
+    url: https://github.com/monitoreo-obsnev/firetran-plot-finder/blob/main/wiki/Home.md
     about: How to use MonitorEO4Restoration, step by step
   - name: Anonymous form / Formulario anónimo
     url: https://docs.google.com/forms/d/e/1FAIpQLSfwUTvHrWHOjHsCQe0xE0ATiWypM2ZFRzm7735r0SaZBac1aQ/viewform
