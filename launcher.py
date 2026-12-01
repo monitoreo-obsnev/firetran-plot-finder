@@ -15,6 +15,7 @@ Options:
   --browser       open the app in the web browser instead of its window.
   --server        (internal) only the Streamlit server; the window starts it.
   --test-window   open the window, check the app shows in it, close it (exit code).
+  --selftest      check that nothing is missing (modules, data, the app runs) and exit.
 """
 import os
 import socket
@@ -197,6 +198,10 @@ def run_streamlit(app_path: Path, port: int):
 
 
 def main():
+    if '--selftest' in sys.argv:
+        from firetran import selftest
+        sys.exit(1 if selftest.run() else 0)
+
     app_path = HERE / 'app.py'
     out = data_dir()
     os.environ['FIRETRAN_DATA_DIR'] = str(out)

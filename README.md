@@ -22,15 +22,29 @@ field and with Sentinel-2.
 
 The fixed values are in [firetran/protocol.py](firetran/protocol.py).
 
+## Download
+
+The program for Windows, macOS and Linux is in
+[Releases](https://github.com/monitoreo-obsnev/firetran-plot-finder/releases/latest); how to open it
+and how to install the HFT engine (step 4): [Installation](https://github.com/monitoreo-obsnev/firetran-plot-finder/wiki/Installation).
+
 ## Run (development)
 
 ```
 python launcher.py            # own window
 python launcher.py --browser  # in the web browser
+python launcher.py --selftest # check that nothing is missing (also inside the executables)
 python -m pytest tests
 ```
 
 Each fire is kept in `~/FIRETRAN/<fire code>/`.
+
+## Build the executables
+
+GitHub Actions builds them with [firetran.spec](firetran.spec) (PyInstaller) on each system
+([.github/workflows/build.yml](.github/workflows/build.yml)): a `test-*` tag (or by hand in
+*Actions*) leaves them as artifacts of the run for 30 days; a `v*` tag (e.g. `v0.3.0`) publishes
+them as a Release. By hand, on one system: `pyinstaller firetran.spec --noconfirm`.
 
 ## Status
 

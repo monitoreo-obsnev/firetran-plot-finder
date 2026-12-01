@@ -1,0 +1,243 @@
+name: Build the executables
+
+# Builds MonitorEO4Restoration (its own window, pywebview) for Windows, macOS and Linux with
+# firetran.spec, as the Borreguiles app does.
+#
+#   · Trial: tags test-* (test-windows, test-macos-arm, test-linux... builds only that one)
+#     or by hand from "Actions" (workflow_dispatch). The executables stay as artifacts of the
+#     run for 30 days.
+#   · Release: tags v* (e.g. v0.3.0) build the three systems and publish a GitHub Release
+#     with them, for anyone to download.
+
+on:
+  push:
+    tags:
+      - 'test-*'
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      platform:
+        description: 'Which system to build (to try one without waiting for all)'
+        type: choice
+        default: all
+        options:
+          - all
+          - windows
+          - macos-arm
+          - macos-intel
+          - linux
+
+permissions:
+  contents: read
+
+jobs:
+  # Which systems to build: all with a v* tag; one if chosen by hand or with test-<system>.
+  choose:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        shell: bash
+        run: |
+          python3 - <<'PY' >> "$GITHUB_OUTPUT"
+          import json, os, sys
+          systems = {
+            'windows':     {'os': 'windows-latest', 'name': 'Windows x64',
+                            'artifact': 'MonitorEO4Restoration-windows'},
+            'macos-arm':   {'os': 'macos-latest',   'name': 'macOS Apple Silicon',
+                            'artifact': 'MonitorEO4Restoration-macos-arm64'},
+            # Intel macOS runners are scarce (a queued job can wait hours and expire):
+            # not in 'all', only when asked for.
+            'macos-intel': {'os': 'macos-15-intel', 'name': 'macOS Intel',
+                            'artifact': 'MonitorEO4Restoration-macos-intel'},
+            # an old glibc = runs on more distributions
+            'linux':       {'os': 'ubuntu-22.04',   'name': 'Linux x64',
+                            'artifact': 'MonitorEO4Restoration-linux'},
+          }
+          chosen = (os.environ.get('CHOSEN') or '').strip()
+          ref = os.environ.get('REF', '')
+          mark = 'refs/tags/test-'
+          if not chosen and ref.startswith(mark):
+              chosen = ref[len(mark):]
+          if chosen not in systems:
+              chosen = 'all'
+          include = ([v for k, v in systems.items() if k != 'macos-intel'] if chosen == 'all'
+                     else [systems[chosen]])
+          print(f'Chosen: {chosen} -> ' + ', '.join(i['name'] for i in include), file=sys.stderr)
+          print('matrix=' + json.dumps({'include': include}))
+          PY
+        env:
+          CHOSEN: ${{ github.event_name == 'workflow_dispatch' && inputs.platform || '' }}
+          REF: ${{ github.ref }}
+
+  build:
+    needs: choose
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 75          # a stuck step fails soon instead of using GitHub's 6 h
+    strategy:
+      fail-fast: false           # one system failing does not cancel the others
+      matrix: ${{ fromJSON(needs.choose.outputs.matrix) }}
+
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v4
+
+      - name: Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'   # best availability of geospatial wheels
+          cache: pip
+
+      - name: Install the packages
+        shell: bash
+        timeout-minutes: 30
+        run: |
+          python -m pip install --upgrade pip wheel
+          python -m pip install -r requirements.txt
+          python -m pip install pyinstaller==6.21.0
+
+      - name: Tests
+        shell: bash
+        run: python -m pytest -q tests
+
+      - name: Build with PyInstaller
+        shell: bash
+        timeout-minutes: 30
+        run: pyinstaller firetran.spec --noconfirm --distpath dist --workpath build
+
+      # macOS: pyproj and pyogrio may each carry their own PROJ (and libtiff, libjpeg...) with
+      # the SAME file name; PyInstaller keeps one copy, and pyproj cannot use the other one
+      # ("Symbol not found: _proj_context_create", Borreguiles, 25-11-2026). Windows and Linux
+      # wheels rename their libraries. Here pyproj gets the libraries of its own wheel back.
+      - name: Give pyproj its own libraries back (macOS only)
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          python - <<'PY'
+          import importlib.util, os, shutil, subprocess
+          from pathlib import Path
+          inside = Path('dist/MonitorEO4Restoration/_internal')
+          source = Path(importlib.util.find_spec('pyproj').origin).parent / '.dylibs'
+          if not source.is_dir():
+              print('pyproj has no .dylibs folder: nothing to do'); raise SystemExit
+          target = inside / 'pyproj' / '.libs'
+          shutil.rmtree(target, ignore_errors=True)
+          shutil.copytree(source, target, symlinks=True)
+          names = {p.name for p in target.glob('*.dylib')}
+          print('Libraries of the pyproj wheel:', ', '.join(sorted(names)))
+
+          def deps(f):
+              r = subprocess.run(['otool', '-L', str(f)], capture_output=True, text=True, check=True)
+              return [x.strip().split(' (')[0] for x in r.stdout.splitlines()[1:]]
+
+          changed = 0
+          for f in sorted((inside / 'pyproj').rglob('*.so')):
+              if f.is_symlink() or target in f.parents:
+                  continue
+              args = []
+              for d in deps(f):
+                  name = d.rsplit('/', 1)[-1]
+                  if name in names:
+                      new = '@loader_path/' + os.path.relpath(target / name, f.parent)
+                      if d != new:
+                          args += ['-change', d, new]
+              if args:
+                  subprocess.run(['install_name_tool', *args, str(f)], check=True)
+                  subprocess.run(['codesign', '--force', '--sign', '-', str(f)], check=True)
+                  changed += 1
+          print(f'{changed} pyproj modules now use their own libraries')
+          PY
+
+      # INSIDE the executable: no missing module or data, and app.py runs. Essential: the web
+      # server answers 200 even if the app script fails.
+      - name: Self-test of the executable
+        shell: bash
+        timeout-minutes: 10
+        run: |
+          cd dist/MonitorEO4Restoration
+          if [ "${{ runner.os }}" = "Windows" ]; then EXE=./MonitorEO4Restoration.exe; else EXE=./MonitorEO4Restoration; fi
+          "$EXE" --selftest
+
+      - name: Check that the server starts
+        shell: bash
+        timeout-minutes: 10
+        env:
+          FIRETRAN_PORT: '8599'
+        run: |
+          cd dist/MonitorEO4Restoration
+          if [ "${{ runner.os }}" = "Windows" ]; then EXE=./MonitorEO4Restoration.exe; else EXE=./MonitorEO4Restoration; fi
+          # output to a file and stdin closed: a background process holding the runner's pipe
+          # would never let the step end
+          "$EXE" --server < /dev/null > server.log 2>&1 &
+          PID=$!
+          CODE=""
+          for i in $(seq 1 40); do
+            CODE=$(curl -s -o /dev/null -w "%{http_code}" --max-time 3 http://localhost:8599/_stcore/health || true)
+            [ "$CODE" = "200" ] && break
+            kill -0 $PID 2>/dev/null || { echo "The program ended too soon"; break; }
+            sleep 3
+          done
+          echo "----- program output -----"; cat server.log || true
+          kill -9 $PID 2>/dev/null || true
+          pkill -9 -f MonitorEO4Restoration 2>/dev/null || true
+          taskkill //F //IM MonitorEO4Restoration.exe 2>/dev/null || true
+          rm -f server.log
+          if [ "$CODE" != "200" ]; then echo "ERROR: the server did not answer (HTTP $CODE)"; exit 1; fi
+          echo "OK: the server answered"
+
+      - name: Pack (zip / tar.gz)
+        shell: bash
+        run: |
+          cd dist
+          if [ "${{ runner.os }}" = "Linux" ]; then
+            tar -czf "../${{ matrix.artifact }}.tar.gz" MonitorEO4Restoration
+          else
+            7z a -tzip "../${{ matrix.artifact }}.zip" MonitorEO4Restoration >/dev/null || \
+              (command -v zip >/dev/null && zip -qry "../${{ matrix.artifact }}.zip" MonitorEO4Restoration)
+          fi
+
+      - name: Keep as an artifact of the run
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}.zip
+            ${{ matrix.artifact }}.tar.gz
+          if-no-files-found: error
+          retention-days: 30
+
+      # Its own window: opens, waits until the app shows inside, closes. After keeping the
+      # artifact, so there is a download even if it fails. Not on Linux: the runner has no
+      # screen (there the program opens the web browser if there is no GTK or Qt).
+      - name: Check that the app opens in its window
+        if: runner.os != 'Linux'
+        shell: bash
+        timeout-minutes: 8
+        run: |
+          cd dist/MonitorEO4Restoration
+          if [ "${{ runner.os }}" = "Windows" ]; then EXE=./MonitorEO4Restoration.exe; else EXE=./MonitorEO4Restoration; fi
+          "$EXE" --test-window < /dev/null
+
+  # With a v* tag: a GitHub Release with the three downloads.
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: downloads
+          merge-multiple: true
+      - name: Publish the Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -la downloads
+          gh release create "$GITHUB_REF_NAME" downloads/* --repo "$GITHUB_REPOSITORY" \
+            --title "MonitorEO4Restoration $GITHUB_REF_NAME" \
+            --notes "Downloads for Windows, macOS (Apple Silicon) and Linux. How to install and open them: https://github.com/$GITHUB_REPOSITORY/wiki/Installation. What is new: https://github.com/$GITHUB_REPOSITORY/wiki/Changelog."

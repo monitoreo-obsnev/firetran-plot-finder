@@ -1,11 +1,9 @@
 # Installation
 
-> A one-click installer is in preparation. Until then, the app is installed in two parts.
-
 The app has two parts:
 
-1. **The app** (the window and steps 1–3, 5 and 6): Python with the packages of
-   `requirements.txt`.
+1. **The app** (the window and steps 1–3, 5 and 6): a program to download and open, nothing
+   to install.
 2. **The HFT engine** (step 4): GDAL, GRASS GIS and R, in the environment of the
    [eHabitat+](https://github.com/monitoreo-obsnev/eHabpy/wiki) installer. On Windows the HFT model
    of eHabitat+ does not work natively, so the engine runs in **WSL** (Ubuntu inside Windows); on
@@ -14,6 +12,33 @@ The app has two parts:
 You also need an internet connection: Sentinel-2, the DEM and the land-cover maps are read online.
 
 ## 1. The app
+
+Download the file of your system from the latest
+[Release](https://github.com/monitoreo-obsnev/firetran-plot-finder/releases/latest), unzip it
+anywhere (your Documents folder, for example) and open the program inside the folder
+`MonitorEO4Restoration`. Keep the whole folder together: the program needs the files next to it.
+
+| System | File | Open |
+|---|---|---|
+| Windows 10/11 | `MonitorEO4Restoration-windows.zip` | `MonitorEO4Restoration.exe` |
+| macOS (Apple Silicon: M1 or later) | `MonitorEO4Restoration-macos-arm64.zip` | `MonitorEO4Restoration` |
+| Linux | `MonitorEO4Restoration-linux.tar.gz` | `./MonitorEO4Restoration` |
+
+A console window opens next to the app: it says where your fires are saved and shows the errors,
+if any. Keep it open while you use the app; closing the app window closes it too.
+
+The program is not signed, so the first time the system warns you:
+
+- **Windows** ("Windows protected your PC"): *More info* → *Run anyway*. If instead it says that
+  **Smart App Control** blocked it, there is no way round it for an unsigned program on that
+  computer: install the app from the source code (below).
+- **macOS** ("cannot be opened because the developer cannot be verified"): close the message, then
+  *System Settings* → *Privacy & Security* → *Open Anyway*. Or, in Terminal, once:
+  `xattr -dr com.apple.quarantine ~/Downloads/MonitorEO4Restoration` (with the folder where you
+  unzipped it).
+- **Linux**: the window needs GTK (WebKit2GTK) or Qt; without them the app opens in the web browser.
+
+### From the source code
 
 With Python 3.11 or later:
 

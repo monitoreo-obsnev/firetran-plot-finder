@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.0 · 1 December 2026
+
+- Executables for Windows, macOS (Apple Silicon) and Linux: download, unzip and open, without
+  installing Python (see [Installation](Installation.md)). The HFT engine (step 4) is still
+  installed apart.
+- New program icon.
+- The manual is now the wiki of the repository, which is public.
+
 ## 0.2.3 · 29 November 2026
 
 - Maps: each layer in the layer box has an opacity slider (0–100 %), shown while the layer is on,
