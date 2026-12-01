@@ -66,8 +66,8 @@ Each fire is kept in `~/FIRETRAN/<fire code>/`.
   buffer), CSV, PDF field sheets (one page per plot, maps on Esri imagery, written as
   JPEG pages: ~180 KB a page), parameters (YAML), README and a ZIP.
 
-Manual: [wiki/](wiki/Home.md) (to be copied to the GitHub wiki when the repository is
-public). Suggestions: GitHub issue forms in `.github/ISSUE_TEMPLATE`; the anonymous form
+Manual: the [wiki](https://github.com/monitoreo-obsnev/firetran-plot-finder/wiki) (its pages
+are written in [wiki/](wiki/Home.md) and copied there). Suggestions: GitHub issue forms in `.github/ISSUE_TEMPLATE`; the anonymous form
 is described in [docs/feedback_form.md](docs/feedback_form.md).
 
 ## Design and credits
