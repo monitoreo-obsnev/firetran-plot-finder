@@ -18,7 +18,7 @@ import os
 import sys
 from pathlib import Path
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_submodules, copy_metadata
+from PyInstaller.utils.hooks import collect_all, collect_data_files, copy_metadata
 
 # the .spec runs with exec(): PyInstaller gives SPECPATH instead of __file__
 APP_DIR = Path(globals().get('SPECPATH', os.getcwd())).resolve()
@@ -94,7 +94,10 @@ hiddenimports += [
 # --- the app itself -------------------------------------------------------------------------
 # The firetran package goes in as code (its imports analysed); app.py goes as a file, because
 # Streamlit runs it as a script. ui.py and engine.py find assets/ and engine/ next to it.
-hiddenimports += collect_submodules('firetran')
+# The modules are listed from the files: collect_submodules('firetran') found nothing on GitHub
+# Actions (the package is not importable while the .spec runs) and app.py failed (01-12-2026).
+hiddenimports += ['firetran'] + ['firetran.' + p.stem for p in sorted((APP_DIR / 'firetran').glob('*.py'))
+                                 if p.stem != '__init__']
 datas.append((str(APP_DIR / 'app.py'), '.'))
 for folder in ('assets', 'engine'):
     for p in (APP_DIR / folder).rglob('*'):
